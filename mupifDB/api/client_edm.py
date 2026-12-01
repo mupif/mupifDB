@@ -24,7 +24,7 @@ def getEDMDataArray(DBName, Type):
 def getEDMData(DBName, Type, ID, path):
     if ID == '' or ID is None:
         return None
-    return rGet(f"api/EDM/{DBName}/{Type}/{ID}/?path={path}", headers=getRequestHeaders())
+    return rGet(f"api/EDM/{DBName}/{Type}/{ID}?path={path}", headers=getRequestHeaders())
 
 def setEDMData(DBName, Type, ID, path, data):
     return rPatch(f"api/EDM/{DBName}/{Type}/{ID}", json={"path": str(path), "data": _dump(data)}, headers=getRequestHeaders())

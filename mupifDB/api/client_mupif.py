@@ -152,7 +152,7 @@ def getUsecaseRecord(ucid):
     return rGet(f"{API_PREFIX}usecases/{ucid}", headers=getRequestHeaders())['entity']
 
 def insertUsecaseRecord(ucid, description):
-    return rPost(f"{API_PREFIX}usecases/", json={"ucid": ucid, "Description": description}, headers=getRequestHeaders())
+    return rPost(f"{API_PREFIX}usecases", json={"ucid": ucid, "Description": description}, headers=getRequestHeaders())
 
 
 # --------------------------------------------------
@@ -324,13 +324,13 @@ def setExecutionParameter(execution_id: str, param: str, value: Any, val_type="s
     return rPatch(f"{API_PREFIX}executions/{execution_id}/set_param", json={"key": str(param), "value": _dump(value)}, headers=getRequestHeaders())
 
 def setExecutionOntoBaseObjectID(execution_id, name, value):
-    return rPatch(f"{API_PREFIX}executions/{execution_id}/set_onto_base_object_id/", json={"name": str(name), "value": _dump(value)}, headers=getRequestHeaders())
+    return rPatch(f"{API_PREFIX}executions/{execution_id}/set_onto_base_object_id", json={"name": str(name), "value": _dump(value)}, headers=getRequestHeaders())
 
 def setExecutionOntoBaseObjectIDMultiple(execution_id, data):
-    return rPatch(f"{API_PREFIX}executions/{execution_id}/set_onto_base_object_id_multiple/", json={"data": _dump(data)}, headers=getRequestHeaders())
+    return rPatch(f"{API_PREFIX}executions/{execution_id}/set_onto_base_object_id_multiple", json={"data": _dump(data)}, headers=getRequestHeaders())
 
 def setExecutionOntoBaseObjectIDs(execution_id, name, value):
-    return rPatch(f"{API_PREFIX}executions/{execution_id}/set_onto_base_object_ids/", json={"name": str(name), "value": _dump(value)}, headers=getRequestHeaders())
+    return rPatch(f"{API_PREFIX}executions/{execution_id}/set_onto_base_object_ids", json={"name": str(name), "value": _dump(value)}, headers=getRequestHeaders())
 
 def setExecutionModelServers(execution_id: str, modelServers: Dict[str, str]):
     """Store the model servers the models of an execution were allocated on (model name -> registered server name)."""
@@ -352,17 +352,17 @@ def setExecutionStatus(execution_id: str, status: models.ExecutionStatus_Literal
 
 def createExecution(wid: str, version: int, ip: str, no_edm=False, executionProfileIndex: int = -1):
     wec = models.WorkflowExecutionCreate_Model(wid=wid, version=version, ip=ip, no_edm=no_edm, ExecutionProfileIndex=executionProfileIndex)
-    return rPost(f"{API_PREFIX}executions/create/", json=wec.model_dump(mode='json'), headers=getRequestHeaders())
+    return rPost(f"{API_PREFIX}executions/create", json=wec.model_dump(mode='json'), headers=getRequestHeaders())
 
 pydantic.validate_call(validate_return=True)
 def insertExecution(m: models.WorkflowExecution_Model):
-    return rPost(f"{API_PREFIX}executions/", json=m.model_dump(mode='json'), headers=getRequestHeaders())
+    return rPost(f"{API_PREFIX}executions", json=m.model_dump(mode='json'), headers=getRequestHeaders())
 
 def getExecutionInputRecord(weid) -> List[models.IODataRecordItem_Model]:
-    return [models.IODataRecordItem_Model.model_validate(record) for record in rGet(f"{API_PREFIX}executions/{weid}/inputs/", headers=getRequestHeaders())]
+    return [models.IODataRecordItem_Model.model_validate(record) for record in rGet(f"{API_PREFIX}executions/{weid}/inputs", headers=getRequestHeaders())]
 
 def getExecutionOutputRecord(weid) -> List[models.IODataRecordItem_Model]:
-    return [models.IODataRecordItem_Model.model_validate(record) for record in rGet(f"{API_PREFIX}executions/{weid}/outputs/", headers=getRequestHeaders())]
+    return [models.IODataRecordItem_Model.model_validate(record) for record in rGet(f"{API_PREFIX}executions/{weid}/outputs", headers=getRequestHeaders())]
 
 def getExecutionInputRecordItem(weid, name, obj_id) -> Optional[models.IODataRecordItem_Model]:
     io_data = getExecutionInputRecord(weid)
@@ -387,21 +387,21 @@ def getIODataRecord(iod_id: str):
 
 pydantic.validate_call(validate_return=True)
 def insertIODataRecord(data: models.IODataRecord_Model):
-    return rPost(f"{API_PREFIX}iodata/", json=data.model_dump(mode='json'), headers=getRequestHeaders())
+    return rPost(f"{API_PREFIX}iodata", json=data.model_dump(mode='json'), headers=getRequestHeaders())
 
 def setExecutionInputLink(weid, name, obj_id, link_eid, link_name, link_obj_id):
-    return rPatch(f"{API_PREFIX}executions/{weid}/input_item/{name}/{obj_id}/", json={"link": {"ExecID": link_eid, "Name": link_name, "ObjID": link_obj_id}}, headers=getRequestHeaders())
+    return rPatch(f"{API_PREFIX}executions/{weid}/input_item/{name}/{obj_id}", json={"link": {"ExecID": link_eid, "Name": link_name, "ObjID": link_obj_id}}, headers=getRequestHeaders())
 
 # TODO: validate input
 def setExecutionInputObject(weid, name, obj_id, object_dict):
-    return rPatch(f"{API_PREFIX}executions/{weid}/input_item/{name}/{obj_id}/", json={"object": _dump(object_dict)}, headers=getRequestHeaders())
+    return rPatch(f"{API_PREFIX}executions/{weid}/input_item/{name}/{obj_id}", json={"object": _dump(object_dict)}, headers=getRequestHeaders())
 
 # TODO: validate input
 def setExecutionOutputObject(weid, name, obj_id, object_dict):
-    return rPatch(f"{API_PREFIX}executions/{weid}/output_item/{name}/{obj_id}/", json={"object": _dump(object_dict)}, headers=getRequestHeaders())
+    return rPatch(f"{API_PREFIX}executions/{weid}/output_item/{name}/{obj_id}", json={"object": _dump(object_dict)}, headers=getRequestHeaders())
 
 def getPropertyArrayData(file_id, i_start, i_count):  # may not be used
-    return rGet(f"{API_PREFIX}property_array_data/{file_id}/{i_start}/{i_count}/", headers=getRequestHeaders())
+    return rGet(f"{API_PREFIX}property_array_data/{file_id}/{i_start}/{i_count}", headers=getRequestHeaders())
 
 
 # --------------------------------------------------
@@ -435,7 +435,7 @@ def getBinaryFileByID(fid) -> Tuple[bytes, str]:
     return response.content, fileNameFromContentDisposition(response.headers['Content-Disposition'])
 
 def uploadBinaryFile(binary_data) -> str:
-    return rPost(f"{API_PREFIX}file/", files={"file": binary_data}, headers=getRequestHeaders())
+    return rPost(f"{API_PREFIX}file", files={"file": binary_data}, headers=getRequestHeaders())
 
 
 # --------------------------------------------------
@@ -443,13 +443,13 @@ def uploadBinaryFile(binary_data) -> str:
 # --------------------------------------------------
 
 def getStatus():
-    return rGet(f"{API_PREFIX}status/", headers=getRequestHeaders())
+    return rGet(f"{API_PREFIX}status", headers=getRequestHeaders())
 
 def getExecutionStatistics() -> models.MupifDBStatus_Model.ExecutionStatistics_Model:
-    return models.MupifDBStatus_Model.ExecutionStatistics_Model.model_validate(rGet(f"{API_PREFIX}execution_statistics/", headers=getRequestHeaders()))
+    return models.MupifDBStatus_Model.ExecutionStatistics_Model.model_validate(rGet(f"{API_PREFIX}execution_statistics", headers=getRequestHeaders()))
 
 def getStatScheduler():
-    return models.MupifDBStatus_Model.Stat_Model.SchedulerStat_Model.model_validate(rGet(f"{API_PREFIX}scheduler_statistics/", headers=getRequestHeaders()))
+    return models.MupifDBStatus_Model.Stat_Model.SchedulerStat_Model.model_validate(rGet(f"{API_PREFIX}scheduler_statistics", headers=getRequestHeaders()))
 
 def setStatScheduler(*args, session=None, **kw):
     return updateStatScheduler(*args, **kw)
@@ -464,7 +464,7 @@ def updateStatScheduler(runningTasks=None, scheduledTasks=None, load=None, proce
                  waitingTasks=waitingTasks, pendingTasks=pendingTasks)
     values = {f"scheduler.{k}": _dump(v) for k, v in given.items() if v is not None}
     if values:
-        rPatch(f"{API_PREFIX}scheduler_statistics/", json={"values": values}, headers=getRequestHeaders())
+        rPatch(f"{API_PREFIX}scheduler_statistics", json={"values": values}, headers=getRequestHeaders())
 
 
 # --------------------------------------------------
@@ -488,7 +488,7 @@ def getEDMDataArray(DBName, Type):
 def getEDMData(DBName, Type, ID, path):
     if ID == '' or ID is None:
         return None
-    return rGet(f"{API_PREFIX}EDM/{DBName}/{Type}/{ID}/?path={path}", headers=getRequestHeaders())
+    return rGet(f"{API_PREFIX}EDM/{DBName}/{Type}/{ID}?path={path}", headers=getRequestHeaders())
 
 def setEDMData(DBName, Type, ID, path, data):
     return rPatch(f"{API_PREFIX}EDM/{DBName}/{Type}/{ID}", json={"path": str(path), "data": _dump(data)}, headers=getRequestHeaders())
