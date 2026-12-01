@@ -65,6 +65,12 @@ def checkInput(eid, name, obj_id, object_type, data_id, linked_output=False, edm
                 if object_type == 'mupif.String':
                     if edm_data.get('value', None) is not None:
                         return True
+                if object_type == 'mupif.PyroFile':
+                    if edm_data.get('FileID', None) is not None:
+                        return True
+                if object_type == 'mupif.TemporalProperty':
+                    if edm_data.get('value', None) is not None:
+                        return True
         return False
 
     else:
