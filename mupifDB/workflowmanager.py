@@ -656,7 +656,6 @@ def mapOutput(app, eid, name, obj_id, data_id, time, object_type, edm_path=None,
 
     elif object_type == 'mupif.TemporalProperty':
         prop = app.get(mupif.DataID[data_id], time, obj_id)
-
         if edm_path is not None:
             splitted = edm_path.split('.', 1)
             base_object_name = splitted[0]
@@ -726,7 +725,21 @@ def mapOutput(app, eid, name, obj_id, data_id, time, object_type, edm_path=None,
                 fileID = client.uploadBinaryFile(f)
                 f.close()
             if fileID is not None:
-                client.setExecutionOutputObject(eid, name, obj_id, {'FileID': fileID})
+                if edm_path is not None:
+                    splitted = edm_path.split('.', 1)
+                    base_object_name = splitted[0]
+                    object_path = splitted[1]
+                    # find base object info
+                    info = {}
+                    for i in edm_base_objects:
+                        if i.Name == base_object_name:
+                            info = i
+                    if edm_list is True:
+                        setEDMDataToList(info.DBName, info.EDMEntity, info.ids, object_path, data={"FileID": fileID})
+                    else:
+                        client.setEDMData(info.DBName, info.EDMEntity, info.id, object_path, data={"FileID": fileID})
+                else:
+                    client.setExecutionOutputObject(eid, name, obj_id, {'FileID': fileID})
             else:
                 print("PyroFile file was not saved")
 

@@ -586,9 +586,9 @@ async def login(response: Response, form_data: OAuth2PasswordRequestForm = Depen
     response.set_cookie(
         key="access_token",
         value=access_token,
-        httponly=True,  
-        secure=HTTPS_ENABLED, 
-        max_age=cookie_max_age, 
+        httponly=True,
+        secure=HTTPS_ENABLED,
+        max_age=cookie_max_age,
         samesite="lax"
     )
     
