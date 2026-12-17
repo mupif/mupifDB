@@ -3034,7 +3034,38 @@ class _ResolvedPaths(object):
 def _resolve_path_head(db: str, type: str, id: str, path: Optional[str]) -> _ResolvedPaths:
     '''
     Resolves path head, descending as far as it can get. Returns list of paths resolved
+
+    Each element of the path naming a link is followed to the linked entity (or entities, for
+    subscripts selecting several items); the remaining elements (a value attribute) are left in
+    the *tail* of the resolved path. A filter (``attr[sel|filter]``) is evaluated on each selected
+    linked entity, where it is written, and drops the entities for which it is false.
+
+    :param str db: EDM database
+    :param str type: type of the entity the path starts from
+    :param str id: ID of that entity
+    :param str path: dot-notation path; empty or ``None``: the entity itself
+    :return: the resolved paths; *isPlain* if the path cannot address several items (no multi-index,
+        slice or filter), in which case there is exactly one
+    :raises AttributeError: for an attribute not in the schema
+    :raises IndexError: for a list of links not subscripted, or a single link subscripted
+    :raises RuntimeError: if a filter raises an exception
+    :raises ValueError: if a filter does not give a boolean or an integer, or is applied to a value
     '''
+    import asteval
+    def _filter_links(*,ent,klass,links):
+        'Keep the IDs of *links* (entities of type *klass*) whose entity satisfies the filter of *ent*.'
+        ret=[]
+        for link in links:
+            proxy=DbAttrProxy(DB=db,klass=klass,id=link)
+            aeval=asteval.Interpreter()
+            aeval.symtable|=proxy._self_dict()
+            pred=aeval(ent.filter)
+            # error during evaluation; raise the first exception and ignore the rest
+            if len(aeval.error)>0:
+                raise RuntimeError(f'{db}:{klass}:{link}: filter raise exception(s):\n'+'\n'.join(['\n'.join(e.get_error()) for e in aeval.error]))
+            if not isinstance(pred,(bool,np.bool_,int)): raise ValueError(f'{db}:{klass}:{link}: filters must return bool, np.bool_ or int, but "{ent.filter}" returned {pred.__class__.__module__}.{pred.__class__.__name__} (value {pred}).')
+            if bool(pred): ret.append(link)
+        return ret
     def _descend(*,klass,dbId,path,level,parentId,resolved):
         klassSchema,rec=GG.db_get_schema_object(db,klass,dbId)
         obj=_db_rec_to_api_value__obj(klass,klassSchema,rec,parent=parentId)
@@ -3048,35 +3079,23 @@ def _resolve_path_head(db: str, type: str, id: str, path: Optional[str]) -> _Res
             return
         assert len(path)>0
         ent=path[0]
+        if ent.attr not in klassSchema: raise AttributeError(f'{klass}.{ent.attr}: no such attribute (hint: {klass} defines: {", ".join(klassSchema.keys())}).')
         item=klassSchema[ent.attr]
         if item.link is not None:
             links=ent.apply_indexing(obj=obj,klass=klass,item=item)
+            # the filter selects among the linked entities, where it is written
+            if ent.filter is not None: links=_filter_links(ent=ent,klass=item.link,links=links)
             for link in links: _descend(klass=item.link,dbId=link,path=path[1:],level=level+1,parentId=dbId,resolved=resolved)
         else:
+            if ent.filter is not None: raise ValueError(f'{klass}.{ent.attr}: filters select among linked entities; {ent.attr} is a value.')
             resolved+=[_ResolvedPath(obj=obj,type=klass,id=dbId,tail=path,parent=parentId)]
         return
     resolved=[]
     parsed_path=_parse_path(path)
     _descend(klass=type,dbId=id,path=parsed_path,level=0,parentId=None,resolved=resolved)
-    isPlain=all([ent.isPlain() for ent in parsed_path])
+    # a filter may drop the item of a plain index: the result is then a list, as for wildcards
+    isPlain=all([ent.isPlain() and ent.filter is None for ent in parsed_path])
     assert len(resolved)==1 or not isPlain
-    if any([ent.filter is not None for ent in parsed_path]):
-        import asteval
-        def filter_predicate(R):
-            for ent in parsed_path:
-                if ent.filter is None: continue
-                proxy=DbAttrProxy(DB=db,klass=R.type,id=R.id)
-                aeval=asteval.Interpreter()
-                aeval.symtable|=proxy._self_dict()
-                pred=aeval(ent.filter)
-                # error during evaluation; raise the first exception and ignore the rest
-                if len(aeval.error)>0:
-                    raise RuntimeError(f'{db}:{R.type}:{R.id}: filter raise exception(s):\n'+'\n'.join(['\n'.join(e.get_error()) for e in aeval.error]))
-                if not isinstance(pred,(bool,np.bool_,int)): raise ValueError(f'{db}:{R.type}:{R.id}: filters must return bool, np.bool_ or int, but "{ent.filter}" returned {pred.__class__.__module__}.{pred.__class__.__name__} (value {pred}).')
-                # print(f'{db}:{R.type}:{R.id}: filter "{ent.filter}" → {pred}')
-                if not bool(pred): return False
-            return True
-        resolved=[r for r in resolved if filter_predicate(r)]
     return _ResolvedPaths(paths=resolved,isPlain=isPlain)
 
 

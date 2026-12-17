@@ -124,3 +124,27 @@ def test_bare_values(api):
     assert get(client, 'Beam', ID, path='bc_1') == {'value': [False, False, True]}
     ID = post(client, 'BeamState', {'npointz': 4})
     assert get(client, 'BeamState', ID, path='npointz') == {'value': 4}
+
+
+def test_filters(api, state):
+    """
+    A filter is evaluated on the linked entities selected by the subscript it is written on.
+
+    Regression: filters were evaluated on the entity at the end of the path, so a filter on an
+    earlier subscript (``csState[:|eps_axial...].rveStates[:]``) saw a ConcreteRVEState and failed.
+    """
+    client, main, users = api
+    # on the last subscript of the path
+    assert len(get(client, 'BeamState', state, path='csState[:|eps_axial["value"]<800]')) == 1
+    assert len(get(client, 'BeamState', state, path='csState[:].rveStates[:|sigmaHom["value"]<85]')) == 2
+    assert get(client, 'BeamState', state, path='csState[:].rveStates[:].rve.materials[:|name["value"].endswith("0")].name') == 3 * [{'value': 'mat0'}]
+    # on an earlier subscript: the RVE states of the cross-section states with a small axial strain
+    r = get(client, 'BeamState', state, path='csState[:|eps_axial["value"]<800].rveStates[:].sigmaHom')
+    assert [v['value'] for v in r] == [89.5, 81.4]
+    # metadata and links of the filtered entity
+    assert len(get(client, 'BeamState', state, path='csState[:|"tag1" in meta.tags].rveStates[:]')) == 2
+    assert len(get(client, 'BeamState', state, path='csState[:|len(rveStates)>1].eps_axial')) == 1
+    assert len(get(client, 'BeamState', state, path='csState[:|all([r.sigmaHom["value"]>80 for r in rveStates])]')) == 1
+    # a filter on a plain index makes the result a list (empty if the item is dropped)
+    assert get(client, 'BeamState', state, path='csState[1|eps_axial["value"]<800]') == []
+    assert len(get(client, 'BeamState', state, path='csState[0|eps_axial["value"]<800]')) == 1
