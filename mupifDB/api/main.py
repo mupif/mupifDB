@@ -2706,6 +2706,15 @@ class M_FindParams(BaseModel):
 
 @api_router.put("/EDM/{db}/{type}/find", tags=["EDM"])
 def edm_find(db: str, type: str, data: M_FindParams, current_user: User_Model = Depends(get_current_authenticated_user)):
+    """
+    IDs of the entities of type *type* in the EDM database *db* which match a MongoDB query.
+
+    The body is ``{"filter": {...}}``, a MongoDB query applied to the entities as they are stored: a
+    value attribute is a sub-document, e.g. ``{"name.value": "mat0"}`` or
+    ``{"length.value": {"$gt": 2}}`` (numbers in the unit of the schema); metadata are under ``meta``,
+    e.g. ``{"meta.execution": "<execution ID>"}``. An empty filter matches all entities. Very large
+    entities (stored in GridFS) are never matched by their attributes.
+    """
     res = client[db][type].find(data.filter)
     ids = [str(r["_id"]) for r in res]
     return ids
@@ -3099,6 +3108,13 @@ class _LinkTracker:
 
 @api_router.get('/EDM/{db}/{type}/{id}/graph', tags=["EDM"])
 def _make_link_digraph(db: str, type: str, id:str, debug:bool=False, current_user: User_Model = Depends(get_current_authenticated_user)) -> Tuple[Set[str],Set[Tuple[str,str]]]:
+    """
+    Graph of the entities reachable from entity *id* of type *type* through links.
+
+    Returns ``[nodes, edges]``: the IDs of the entities (*id* included; an entity linked several times
+    is one node) and the ``[from, to]`` ID pairs, one for every link. With *debug*, each node is the
+    type and the ID separated by a newline (for plotting).
+    """
     def _nd(k,i): return (f'{k}\n{i}' if debug else i)
     def _descend(klass,dbId,linkTracker):
         klassSchema,obj=GG.db_get_schema_object(db,klass,dbId)
@@ -3120,7 +3136,15 @@ def _make_link_digraph(db: str, type: str, id:str, debug:bool=False, current_use
 ## 
 @api_router.post('/EDM/{db}/schema', tags=["EDM"])
 def dms_api_schema_post(db: str, schema: SchemaSchema, force:bool=False, current_user: User_Model = Depends(get_current_authenticated_user)):
-    'Writes schema to the DB.'
+    """
+    Set the EDM schema of the database *db* (the database is created if it does not exist).
+
+    The body maps each entity type to its attributes,
+    ``{"<Type>": {"<attribute>": {"dtype": ..., "unit": ..., "shape": ..., "link": ..., "implicit": ...}}}``.
+    It is validated (units known to astropy, links to defined types, ...), and the attribute ``meta`` is
+    added to every type. An existing schema is replaced only with *force*; the stored entities are
+    neither converted nor checked against the new schema. The schema is cached by the API process.
+    """
     coll=GG.db_get(db)['schema']
     if (s:=coll.find_one()) is not None and not force: raise ValueError('Schema already defined (use force=True if you are sure).')
     if s is not None: coll.delete_one(s)
@@ -3131,10 +3155,19 @@ def dms_api_schema_post(db: str, schema: SchemaSchema, force:bool=False, current
 
 @api_router.get('/EDM/{db}/schema', tags=["EDM"])
 def dms_api_schema_get(db: str, include_id:bool=False, current_user: User_Model = Depends(get_current_authenticated_user)):
+    """
+    The EDM schema of the database *db*, with the attribute ``meta`` added to every type.
+    *include_id* is for internal use.
+    """
     return GG.schema_get(db,include_id=include_id)
 
 @api_router.get('/EDM/{db}/schema/graphviz', tags=["EDM"])
 def dms_api_schema_graphviz(db: str, current_user: User_Model = Depends(get_current_authenticated_user)):
+    """
+    The EDM schema of the database *db* as a Graphviz digraph (DOT source, as a string): a record node
+    for each entity type, listing its attributes (dtype, shape, unit), and an edge for each link.
+    Render it e.g. with ``dot -Tsvg``.
+    """
     sch=GG.schema_get(db,include_id=False).root # root convertes from SchemaSchema to dict
     graph='digraph g {\n   graph [rankdir="LR"];\n'
     links=[]
@@ -3257,6 +3290,19 @@ class PatchData(pydantic.BaseModel):
 
 @api_router.patch('/EDM/{db}/{type}/{id}', tags=["EDM"])
 def dms_api_object_patch(db:str, type:str, id:str,patchData:PatchData, current_user: User_Model = Depends(get_current_authenticated_user), _lease=Depends(require_lease_if_given)):
+    """
+    Set attributes of the entities addressed by a dot-notation path from entity *id* of type *type*.
+
+    The body is ``{"path": ..., "data": ...}``. The path ends with a value attribute or ``meta``
+    (e.g. ``beam.length``); only whole attributes are set, links cannot be changed. For a path without
+    wildcards *data* is one value, e.g. ``{"value": 0.005, "unit": "km"}``; for a path with wildcards
+    (slices, multi-indices), a list of values, one for each path it resolves to, in the same order.
+    Values are validated against the schema and quantities converted to its unit; ``meta`` is merged
+    with the given dictionary instead of replaced.
+
+    A workflow sends its lease in the header ``X-MupifDB-Lease``: the write is refused (409) if the
+    lease is no longer current. Requests without the header are not checked.
+    """
     path,data=patchData.path,patchData.data
     RR=_resolve_path_head(db=db,type=type,id=id,path=path)
 
@@ -3287,6 +3333,22 @@ def dms_api_object_patch(db:str, type:str, id:str,patchData:PatchData, current_u
 
 @api_router.post('/EDM/{db}/{type}', tags=["EDM"])
 def dms_api_object_post(db: str, type:str, data:dict, current_user: User_Model = Depends(get_current_authenticated_user), _lease=Depends(require_lease_if_given)) -> str:
+    """
+    Create an entity of type *type* in the database *db*, with nested entities; returns its ID.
+
+    The body gives the attributes of the entity; any may be omitted, unknown ones are an error. Values
+    are validated against the schema and quantities converted to its unit. A link is given as
+
+    * a dictionary: a new entity of the linked type is created from it;
+    * the ID of an existing entity;
+    * a relative path to an entity created earlier in the same request, e.g. ``"...beam.cs"``: each
+      leading dot ascends one level from the entity holding the link (dots beyond the root are
+      ignored), the rest descends from there.
+
+    A list of links (``shape: [-1]``) is a list of these. ``meta`` may be given with any metadata; its
+    ``id``, if present (a dump of an existing entity), is stored as ``upstream``. The lease header is
+    checked as for PATCH.
+    """
     def _new_object(klass,dta,path,tracker):
         klassSchema=GG.schema_get_type(db,klass)
         rec=_api_value_to_db_rec__obj(dta,klass,klassSchema)
@@ -3329,13 +3391,22 @@ def dms_api_object_post(db: str, type:str, data:dict, current_user: User_Model =
 
 @api_router.post('/EDM/{db}/blob/upload', tags=["EDM"])
 def dms_api_blob_upload(db: str, blob: fastapi.UploadFile, current_user: User_Model = Depends(get_current_authenticated_user), _lease=Depends(require_lease_if_given)) -> str:
-    'Streming blob upload'
+    """
+    Store a file (multipart form field ``blob``) in the GridFS of the database *db*; returns its ID.
+
+    Entities refer to stored files by ID, e.g. by an ``object`` attribute ``{"FileID": "<ID>"}``. The
+    lease header is checked as for PATCH.
+    """
     fs = gridfs.GridFS(GG.db_get(db))
     return str(fs.put(blob.file, filename=blob.filename))
 
 
 @api_router.get('/EDM/{db}/blob/{uid}', tags=["EDM"])
 def dms_api_blob_get(db: str, uid: str, tdir=Depends(get_temp_dir), current_user: User_Model = Depends(get_current_authenticated_user)):
+    """
+    Download the file *uid* stored by ``blob/upload``, with its original name in the
+    ``Content-Disposition`` header.
+    """
     fs = gridfs.GridFS(GG.db_get(db))
     foundfile = fs.get(bson.objectid.ObjectId(uid))
     wfile = io.BytesIO(foundfile.read())
@@ -3362,6 +3433,11 @@ def dms_api_get_executions_using_entity(
     pageSize: int = 100,
     current_user: User_Model = Depends(get_current_authenticated_user)
 ) -> models.IdsCollectionResponse:
+    """
+    IDs of the executions which use entity *id* (of type *type*, in the EDM database *edmDb*) as an
+    input root: an ``EDMMapping`` of the execution refers to it (by ``id`` or in ``ids``) and creates
+    nothing (no ``createFrom`` or ``createNew``). Newest first, one page at a time.
+    """
     
     query = {
         "EDMMapping": {
@@ -3405,6 +3481,15 @@ def dms_api_get_executions_using_entity(
 #
 @api_router.get('/EDM/{db}/{type}/{id}/safe-links', tags=["EDM"])
 def dms_api_path_safe_links(db:str, type:str, id:str, paths:str='', debug:bool=False, current_user: User_Model = Depends(get_current_authenticated_user)) -> List[str]:
+    """
+    IDs of the entities reachable from entity *id* which a clone can share instead of copying, given
+    the attributes which will be written into the clone.
+
+    *paths* is a space-separated list of dot-notation paths, relative to entity *id*, of the
+    attributes to be modified. The result is every entity of the link graph (see ``graph``) which is
+    not on a path from *id* to an entity holding one of these attributes; pass it as *shallow* to
+    ``clone``. With *debug*, each ID is preceded by the type and a newline (for plotting).
+    """
     # collect leaf IDs of modification paths
     modIds=set()
     for p in paths.split():
@@ -3432,6 +3517,15 @@ def dms_api_path_safe_links(db:str, type:str, id:str, paths:str='', debug:bool=F
 
 @api_router.get('/EDM/{db}/{type}/{id}/clone', tags=["EDM"])
 def dms_api_path_clone_get(db:str,type:str,id:str,shallow:str='', current_user: User_Model = Depends(get_current_authenticated_user), _lease=Depends(require_lease_if_given)) -> str:
+    """
+    Copy entity *id* of type *type* together with the entities reachable from it; returns the ID of
+    the copy.
+
+    All reachable entities are copied except those listed in *shallow* (space-separated IDs, usually
+    from ``safe-links``), which the copy links to instead. An entity linked several times is copied
+    once, so it stays shared within the copy. Each copied entity has ``meta.upstream``, the ID of its
+    original. The lease header is checked as for PATCH.
+    """
     dump=dms_api_path_get(db=db,type=type,id=id,path=None,max_level=-1,tracking=True,meta=True,shallow=shallow)
     return dms_api_object_post(db=db,type=type,data=dump)
 
@@ -3440,6 +3534,25 @@ def dms_api_path_clone_get(db:str,type:str,id:str,shallow:str='', current_user: 
 #
 @api_router.get('/EDM/{db}/{type}/{id}', tags=["EDM"])
 def dms_api_path_get(db:str,type:str,id:str,path: Optional[str]=None, max_level:int=-1, tracking:bool=False, meta:bool=True, shallow:str='', current_user: User_Model = Depends(get_current_authenticated_user)) -> typing.Union[dict,List[dict]]:
+    """
+    Read entity *id* of type *type*, or the data a dot-notation *path* addresses from it.
+
+    Without *path*, or for a path ending at an entity, the result is the entity: a dictionary of its
+    value attributes and, recursively, its linked entities, with ``meta`` holding its ``id`` and
+    ``type`` (and ``parent``, the entity it was reached from). A path ending with a value attribute
+    returns the value, e.g. ``{"value": 2.5, "unit": "m"}`` (quantities in the unit of the schema).
+    A path without wildcards gives one result; a path with wildcards (slices, multi-indices, e.g.
+    ``csState[:].bendingMoment``) gives a list.
+
+    Options for entities:
+
+    * *max_level*: follow links only to this depth (``0``: the entity alone, without its links);
+      negative: no limit;
+    * *tracking*: an entity met again is given as the relative path to its first occurrence (e.g.
+      ``".beam.cs"``) instead of being repeated;
+    * *meta*: include ``meta`` (the default);
+    * *shallow*: space-separated IDs of entities given as their ID instead of expanded.
+    """
     def _get_object(klass,dbId,parentId,path,tracker):
         if tracker and (p:=tracker.resolve_id_to_relpath(id=dbId,curr=path)): return p
         if max_level>=0 and len(path)>max_level: return {}
@@ -3485,6 +3598,9 @@ def dms_api_path_get(db:str,type:str,id:str,path: Optional[str]=None, max_level:
 
 @api_router.get('/EDM/{db}', tags=["EDM"])
 def dms_api_type_list(db: str, current_user: User_Model = Depends(get_current_authenticated_user)):
+    """
+    The entity types defined by the schema of the database *db*.
+    """
     return list(GG.schema_get(db).model_dump().keys())
 
 
@@ -3496,6 +3612,11 @@ def dms_api_object_list(
     pageSize: int = 20,
     current_user: User_Model = Depends(get_current_authenticated_user)
 ) -> models.EDMEntityCollectionResponse:
+    """
+    The entities of type *type* in the database *db*, one page at a time (*page* counted from 1), in
+    storage order. Each record gives the ID and the metadata of the entity, and the execution which
+    created it (``meta.execution``, if any) with its end date as ``createdDate``.
+    """
     
     if page < 1:
         page = 1
