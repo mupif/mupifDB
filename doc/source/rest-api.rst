@@ -5,13 +5,13 @@ MupifDB
 ========
 
 .. openapi:: mupifdb-rest-api.openapi.json
-   :exclude: /EDM/
+   :exclude: /api/EDM/
 
 Entity Data Model (EDM)
 ========================
 
 .. openapi:: mupifdb-rest-api.openapi.json
-   :include: /EDM/
+   :include: /api/EDM/
 
 
 Demonstration
