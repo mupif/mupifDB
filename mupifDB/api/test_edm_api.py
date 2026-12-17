@@ -402,3 +402,36 @@ def test_schema_usage(api, mongo):
     assert u['collectionsWithoutType'] == {'Orphan': 2}
     assert client.get('/api/EDM/nosuchdb/schema/usage').status_code == 404
     mongo.drop_database(db)
+
+
+def test_entity_list_created_date(api, mongo):
+    """
+    GET /api/EDM/{db}/{type} gives as ``createdDate`` the end date of the execution which created an entity, as a
+    string whether the execution record stores it as a string (as leases._localNow) or as a date.
+
+    Regression: a date stored as a date failed the validation of the record (500), so no entity of the page
+    could be listed.
+    """
+    import datetime
+    import bson
+    client, main, users = api
+    db = 'edmtest-list'
+    mongo.drop_database(db)
+    assert client.post(f'/api/EDM/{db}/schema', json={'A': {'x': {}}}).status_code == 200
+    ends = {'date': datetime.datetime(2026, 9, 24, 14, 22, 12, 594000), 'text': '2026-09-24T15:00:00.123456', 'none': None}
+    execs = {k: str(mongo.MuPIF.WorkflowExecutions.insert_one({'EndDate': v}).inserted_id) for k, v in ends.items()}
+    ids = {}
+    for k, x in execs.items():
+        r = client.post(f'/api/EDM/{db}/A', json={'x': {'value': 1}})
+        assert r.status_code == 200, r.text
+        ids[k] = r.json()
+        mongo[db]['A'].update_one({'_id': bson.ObjectId(ids[k])}, {'$set': {'meta.execution': x}})
+    r = client.get(f'/api/EDM/{db}/A', params={'pageSize': 10})
+    assert r.status_code == 200, r.text
+    got = {rec['id']: rec for rec in r.json()['collection']}
+    assert got[ids['date']]['createdDate'] == '2026-09-24T14:22:12.594000'
+    assert got[ids['text']]['createdDate'] == '2026-09-24T15:00:00.123456'
+    assert got[ids['none']]['createdDate'] is None
+    assert got[ids['date']]['executionId'] == execs['date']
+    mongo.MuPIF.WorkflowExecutions.delete_many({'_id': {'$in': [bson.ObjectId(x) for x in execs.values()]}})
+    mongo.drop_database(db)

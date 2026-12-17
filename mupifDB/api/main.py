@@ -3851,7 +3851,9 @@ def dms_api_object_list(
             projection={"_id": 1, "EndDate": 1}
         )
         for doc in exec_cursor:
-            end_date_map[str(doc["_id"])] = doc.get("EndDate")
+            end = doc.get("EndDate")
+            # stored as an ISO string (leases._localNow) or, by other writers, as a date: the record has a string
+            end_date_map[str(doc["_id"])] = end.isoformat() if isinstance(end, datetime) else end
 
     # 4. Assemble response
     collection_items = []
