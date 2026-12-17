@@ -193,3 +193,36 @@ def test_clone_shares_safe_links(api, state):
     assert d2['csState'][0]['meta']['id'] != d['csState'][0]['meta']['id']
     assert d2['beam']['meta']['id'] == d['beam']['meta']['id']
     assert d2['csState'][0]['rveStates'][0]['meta']['id'] == d['csState'][0]['rveStates'][0]['meta']['id']
+
+
+def test_large_entity(api, mongo):
+    """
+    A large entity (stored in GridFS) can be written, listed and found by its metadata.
+
+    Regression: PATCH wrote into the stub record, which is not read for GridFS-stored entities, so
+    the write was silently lost (including the ``meta.execution`` stamp of workflow outputs); the
+    size was measured on the whole request, so small entities nested in a large request were
+    stored in GridFS too.
+    """
+    from bson.objectid import ObjectId
+    client, main, users = api
+    rows = [[i, i + 0.5, i + 0.25] for i in range(250000)]   # well above the 20 MB (in Python objects) limit
+    ID = post(client, 'CrossSection', {'rvePositions': {'value': rows, 'unit': 'm'}, 'meta': {'tags': ['big']},
+                                      'rve': {'origin': {'value': [1, 2, 3], 'unit': 'm'}}})
+    stub = mongo[DB]['CrossSection'].find_one({'_id': ObjectId(ID)})
+    assert '__gridfs_file__' in stub and stub['meta'] == {'tags': ['big']}
+    rveId = get(client, 'CrossSection', ID, path='rve')['meta']['id']
+    assert '__gridfs_file__' not in mongo[DB]['ConcreteRVE'].find_one({'_id': ObjectId(rveId)})
+    assert len(get(client, 'CrossSection', ID, path='rvePositions')['value']) == len(rows)
+    nFiles = mongo[DB]['fs.files'].count_documents({})
+    # a value
+    r = client.patch(f'/api/EDM/{DB}/CrossSection/{ID}', json={'path': 'rvePositions', 'data': {'value': [[1, 2, 3]], 'unit': 'm'}})
+    assert r.status_code == 200, r.text
+    assert get(client, 'CrossSection', ID, path='rvePositions') == {'value': [[1.0, 2.0, 3.0]], 'unit': 'm'}
+    # metadata: also in the stub, so that it can be listed and found
+    r = client.patch(f'/api/EDM/{DB}/CrossSection/{ID}', json={'path': 'meta', 'data': {'execution': 'E-large'}})
+    assert r.status_code == 200, r.text
+    assert get(client, 'CrossSection', ID, path='meta')['execution'] == 'E-large'
+    assert client.put(f'/api/EDM/{DB}/CrossSection/find', json={'filter': {'meta.execution': 'E-large'}}).json() == [ID]
+    # each write replaced the GridFS file of the entity
+    assert mongo[DB]['fs.files'].count_documents({}) == nFiles

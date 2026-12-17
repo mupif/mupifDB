@@ -93,7 +93,7 @@ Values are sent and returned as JSON. On writing, they are validated against the
 
 Every entity carries `meta`, a dictionary of metadata. Entities read through the API have `meta.id` (their ID), `meta.type` and, when reached through a link, `meta.parent` (the ID of the entity linking to them). Further keys are set by users and by the scheduler: `execution` (the execution which created the entity), `epoch`, `orphaned`, `replacedByEpoch` (see *Workflows mapped to the EDM* below), `upstream` (the original of a clone), and any others, e.g. `tags`.
 
-Files are stored separately (`POST /api/EDM/{db}/blob/upload`, returning the ID of the file) and referenced from an `object` attribute, e.g. `{"FileID": "<ID>"}`. An entity with more than about 6 MB of data (estimated from the request; MongoDB documents are limited to 16 MB) is stored in GridFS automatically; it is read like any other entity.
+Files are stored separately (`POST /api/EDM/{db}/blob/upload`, returning the ID of the file) and referenced from an `object` attribute, e.g. `{"FileID": "<ID>"}`. An entity with more than about 6 MB of data (estimated; MongoDB documents are limited to 16 MB) is stored in GridFS automatically; it is read and written like any other entity, and found by `find` by its metadata only.
 
 ## Dot notation
 
@@ -324,7 +324,7 @@ Related endpoints of executions: `GET /api/executions/{uid}/inputs_with_edm` and
 
 Found by reading the code; the EDM has no automated tests against the authenticated API.
 
-- **Large entities** (stored in GridFS) are read correctly, but `PATCH` on them is silently lost and `find` does not see their attributes.
+- **Large entities** (stored in GridFS) are found by `find` only by their metadata, not by their attributes.
 - **Permissions**: every authenticated user can read and write every EDM database.
 - **Errors** are reported as HTTP 500, without the reason in the response.
 - **Workflows**: `createNew` creates an empty entity, whatever the dictionary contains; output roots with `createFrom` and `EDMList: true` fail when they are created; `GET /api/edm_execution/{uid}/{entity}/{iotype}` swaps `input` and `output`.

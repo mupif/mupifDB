@@ -647,11 +647,7 @@ def dms_api_object_patch(db:str,type:str,id:str,patchData:PatchData):
         assert item.link is None
         rec=_api_value_to_db_rec__attr(item,dat,f'{R.type}:{path}')
         if ent.attr=='meta': rec=R.obj['meta']|dat
-        r=GG.db_get(db)[R.type].find_one_and_update(
-            {'_id':bson.objectid.ObjectId(R.id)}, # filter
-            {'$set':{ent.attr:rec}}, # update
-        )
-        if r is None: raise RuntimeError(f'{db}/{R.type}/{R.id} not found for update?')
+        GG.db_set_attr(db,R.type,R.id,ent.attr,rec)
 
 
 @router.post('/{db}/{type}')
@@ -676,7 +672,8 @@ def dms_api_object_post(db: str, type:str, data:dict) -> str:
             else:
                 rec[key]=_api_value_to_db_rec__attr(item,val,f'{klass}.{key}')
         import pympler.asizeof
-        dataSz=pympler.asizeof.asizeof(data)
+        # size of this entity only (nested entities are stored separately, by the recursion above)
+        dataSz=pympler.asizeof.asizeof(rec)
         # dataSz is about 3× more than the resulting BSON document (for numerical data at least)
         # so use that as an estimate; 20MB or more (about 6MB or more worth of BSON) will be
         # stored in gridfs transparently
@@ -685,7 +682,8 @@ def dms_api_object_post(db: str, type:str, data:dict) -> str:
             log.warning(f'large data: pympler.asizeof {dataSz/(1<<20):.1f} MB, BSON {len(rawBson.raw)/(1<<20):.1f} MB')
             fs=gridfs.GridFS(GG.db_get(db))
             gridId=str(fs.put(rawBson.raw))
-            ins=GG.db_get(db)[klass].insert_one({'__gridfs_file__':gridId})
+            # meta is kept in the stub as well, so that entities can be listed and found by it
+            ins=GG.db_get(db)[klass].insert_one({'__gridfs_file__':gridId,'meta':rec.get('meta',{})})
         else:
             # it would be better to insert_one(rawBson), since rec has to be re-encoded as BSON;
             # but then the ID returned is None :/
@@ -848,6 +846,43 @@ class GG(object):
             obj=bson.decode(rawBson)
             obj['_id']=objId
         return GG.schema_get_type(db,klass),obj
+
+    @staticmethod
+    def db_set_attr(db:str,klass:str,dbId:str,attr:str,rec):
+        '''
+        Set attribute *attr* of entity *dbId* to the database record *rec*.
+
+        An entity stored in GridFS (a large one) is rewritten there: the document is read, changed
+        and stored as a new GridFS file, the stub of the entity is pointed to it (with ``meta``
+        updated as well) and the old file is removed. If the stub was changed meanwhile by another
+        request, the write is refused instead of losing either change.
+
+        :param str db: EDM database
+        :param str klass: entity type
+        :param str dbId: ID of the entity
+        :param str attr: attribute name
+        :param rec: the value, as stored in the database
+        :raises KeyError: if there is no such entity
+        :raises RuntimeError: if a GridFS-stored entity was changed concurrently
+        '''
+        coll=GG.db_get(db)[klass]
+        oid=bson.objectid.ObjectId(dbId)
+        stub=coll.find_one({'_id':oid},projection={'__gridfs_file__':1})
+        if stub is None: raise KeyError(f'No object {klass} with id={dbId} in the database {db}')
+        gridId=stub.get('__gridfs_file__',None)
+        if not gridId:
+            coll.update_one({'_id':oid},{'$set':{attr:rec}})
+            return
+        fs=gridfs.GridFS(GG.db_get(db))
+        doc=bson.decode(fs.get(bson.objectid.ObjectId(gridId)).read())
+        doc[attr]=rec
+        newGridId=str(fs.put(bson.encode(doc)))
+        upd={'__gridfs_file__':newGridId}
+        if attr=='meta': upd['meta']=rec
+        if coll.update_one({'_id':oid,'__gridfs_file__':gridId},{'$set':upd}).matched_count==0:
+            fs.delete(bson.objectid.ObjectId(newGridId))
+            raise RuntimeError(f'{db}/{klass}/{dbId} was modified concurrently; write {attr} again.')
+        fs.delete(bson.objectid.ObjectId(gridId))
 
     @staticmethod
     def schema_get(db:str,include_id:bool=False):
