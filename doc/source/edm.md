@@ -72,7 +72,7 @@ An example, a shortened version of `mupifDB/api/edm/dms-schema.json` (a beam wit
 
 An existing schema is replaced only with `force=true`. The entities already stored are neither converted nor checked against the new schema; reading an entity with an attribute the schema no longer has fails. The API caches the schema of each database in its process: after replacing a schema, restart the API if it runs several worker processes.
 
-Entity types may not be named `schema` or `blob`: their collections or URLs would collide with those of the schema and of the stored files.
+Entity types may not be named `schema` or `blob` (their collections or URLs would collide with those of the schema and of the stored files), nor have names MongoDB cannot use for collections (with `$`, or starting with `system.`).
 
 ## Values
 
@@ -122,7 +122,7 @@ All endpoints are under `/api/EDM/` and need an authenticated user, like the res
 
 | Endpoint | Purpose |
 |---|---|
-| `POST {db}/schema?force=` | set the schema (creates the database); administrators only |
+| `POST {db}/schema?force=&dry_run=` | set the schema (creates the database); administrators only. With `dry_run=true`: only validate it and return it as it would be stored (any user) |
 | `GET {db}/schema` | the schema |
 | `GET {db}/schema/graphviz` | the schema as a Graphviz (DOT) digraph |
 | `GET /api/EDM/` | the EDM databases (with a schema; not MuPIF DB's own nor MongoDB's system databases) |

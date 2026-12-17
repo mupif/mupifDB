@@ -350,3 +350,30 @@ def test_list_databases(api, mongo):
     assert DB in names and names == sorted(names)
     assert main.db.name not in names and 'admin' not in names and 'edmtest-noschema' not in names
     mongo.drop_database('edmtest-noschema')
+
+
+def test_schema_dry_run(api, mongo):
+    """
+    POST /api/EDM/{db}/schema?dry_run=true validates a schema as saving it would, returns it as it would be
+    stored, stores nothing, and needs no administrator rights.
+    """
+    client, main, users = api
+    before = mongo[DB]['schema'].find_one()
+    client.current['user'] = users['plain']
+    try:
+        r = client.post(f'/api/EDM/{DB}/schema', json={'T': {'x': {'unit': 'mm'}, 'l': {'link': 'T'}}}, params={'dry_run': True})
+        assert r.status_code == 200, r.text
+        assert r.json()['T']['x'] == {'dtype': 'f', 'unit': 'mm', 'shape': [], 'link': None, 'implicit': {}}
+        assert 'meta' in r.json()['T']
+        # refused as when saving: an unknown unit (body validation, 422), a reserved or impossible name (400)
+        r = client.post(f'/api/EDM/{DB}/schema', json={'T': {'x': {'unit': 'parsecs per fortnight'}}}, params={'dry_run': True})
+        assert r.status_code == 422 and 'parsecs' in r.text
+        r = client.post(f'/api/EDM/{DB}/schema', json={'blob': {}}, params={'dry_run': True})
+        assert r.status_code == 400 and 'Reserved' in r.json()['detail']
+        r = client.post(f'/api/EDM/{DB}/schema', json={'T$': {}}, params={'dry_run': True})
+        assert r.status_code == 400 and 'collections' in r.json()['detail']
+        # without dry_run, a plain user may not set it
+        assert client.post(f'/api/EDM/{DB}/schema', json={'T': {}}, params={'force': True}).status_code == 403
+    finally:
+        client.current['user'] = users['admin']
+    assert mongo[DB]['schema'].find_one() == before

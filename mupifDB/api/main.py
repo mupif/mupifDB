@@ -3238,7 +3238,7 @@ def _make_link_digraph(db: str, type: str, id:str, debug:bool=False, current_use
 ## 
 @api_router.post('/EDM/{db}/schema', tags=["EDM"])
 @_edm_http_errors
-def dms_api_schema_post(db: str, schema: SchemaSchema, force:bool=False, current_user: User_Model = Depends(get_current_authenticated_user)):
+def dms_api_schema_post(db: str, schema: SchemaSchema, force:bool=False, dry_run:bool=False, current_user: User_Model = Depends(get_current_authenticated_user)):
     """
     Set the EDM schema of the database *db* (the database is created if it does not exist).
 
@@ -3249,17 +3249,23 @@ def dms_api_schema_post(db: str, schema: SchemaSchema, force:bool=False, current
     neither converted nor checked against the new schema. The schema is cached by the API process.
 
     Setting a schema needs administrator rights. The databases of MuPIF DB itself and the system
-    databases of MongoDB cannot be used, nor entity types named ``schema`` or ``blob``.
+    databases of MongoDB cannot be used, nor entity types named ``schema`` or ``blob`` or names MongoDB
+    cannot use for collections (``$``, a ``system.`` prefix).
+
+    With *dry_run*, the schema is only validated, as for saving it, and returned as it would be stored
+    (with ``meta`` and every key); nothing is stored and no administrator rights are needed. An invalid
+    request body (e.g. an unknown unit) is refused with 422, other problems with 400.
     """
-    if not current_user.rights_admin:
-        raise HTTPException(status_code=403, detail="Setting an EDM schema needs administrator rights.")
     if db in _EDM_RESERVED_DBS: raise ValueError(f'{db} cannot be an EDM database.')
     if (bad:=_EDM_RESERVED_TYPES & set(schema.root.keys())): raise ValueError(f'Reserved entity type names: {", ".join(sorted(bad))}.')
+    if (bad:=[t for t in schema.root.keys() if '$' in t or t.startswith('system.') or t == '']):
+        raise ValueError(f'Entity type names MongoDB cannot use for collections: {", ".join(repr(t) for t in bad)}.')
+    if dry_run: return json.loads(schema.json())
+    if not current_user.rights_admin:
+        raise HTTPException(status_code=403, detail="Setting an EDM schema needs administrator rights.")
     coll=GG.db_get(db)['schema']
     if (s:=coll.find_one()) is not None and not force: raise ValueError('Schema already defined (use force=True if you are sure).')
     if s is not None: coll.delete_one(s)
-    from rich.pretty import pprint
-    # print(f'Schema is a {type(schema)=}')
     coll.insert_one(json.loads(schema.json()))
     GG.schema_invalidate_cache()
 
