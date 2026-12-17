@@ -37,24 +37,22 @@ def _dump(data: Any) -> Any:
         return {k: _dump(v) for k, v in data.items()}
     return data
 
-def getEDMDataArray(DBName, Type):
+def getEDMDataArray(DBName, Type, page=1, pageSize=20):
     """
-    List the entities of type *Type* (``GET /api/EDM/{DBName}/{Type}``).
-
-    The endpoint is paginated; this function returns the first page only (default page size).
+    List the entities of type *Type*, one page at a time (``GET /api/EDM/{DBName}/{Type}``).
 
     :param str DBName: EDM database
     :param str Type: entity type
-    :return: ``{"collection": [{"id", "meta", "executionId", "createdDate", ...}], "pagination": {...}}``
+    :param int page: page number, from 1
+    :param int pageSize: entities per page
+    :return: ``{"collection": [{"id", "meta", "executionId", "createdDate", ...}], "pagination": {"page", "pageSize", "totalCount"}}``
     :rtype: dict
     """
-    return rGet(f"api/EDM/{DBName}/{Type}", headers=getRequestHeaders())
+    return rGet(f"api/EDM/{DBName}/{Type}", params={"page": page, "pageSize": pageSize}, headers=getRequestHeaders())
 
 def getEDMData(DBName, Type, ID, path):
     """
     Read data addressed by a dot-notation path from an entity (``GET /api/EDM/{DBName}/{Type}/{ID}``).
-
-    The path is put into the URL as it is (not URL-encoded): avoid ``&``, ``#`` and ``+`` in it.
 
     :param str DBName: EDM database
     :param str Type: entity type
@@ -65,7 +63,8 @@ def getEDMData(DBName, Type, ID, path):
     """
     if ID == '' or ID is None:
         return None
-    return rGet(f"api/EDM/{DBName}/{Type}/{ID}?path={path}", headers=getRequestHeaders())
+    # as a query parameter, so that it is URL-encoded (filters may contain &, #, +, ...)
+    return rGet(f"api/EDM/{DBName}/{Type}/{ID}", params={"path": path}, headers=getRequestHeaders())
 
 def setEDMData(DBName, Type, ID, path, data):
     """

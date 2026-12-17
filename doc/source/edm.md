@@ -277,10 +277,9 @@ This is what the scheduler does for output roots with `createFrom` (see below).
 | `cloneEDMData(DBName, Type, ID, shallow=[])` | `GET {db}/{type}/{id}/clone` |
 | `getSafeLinks(DBName, Type, ID, paths=[])` | `GET {db}/{type}/{id}/safe-links` |
 | `getEDMEntityIDs(DBName, Type, filter=None)` | `PUT {db}/{type}/find` |
-| `getEDMDataArray(DBName, Type)` | `GET {db}/{type}` (first page only) |
+| `getEDMDataArray(DBName, Type, page=1, pageSize=20)` | `GET {db}/{type}`, one page |
 | `uploadEDMBinaryFile(DBName, binary_data)`, `getEDMBinaryFileByID(DBName, fid)` | `blob/upload`, `blob/{id}` |
 
-`getEDMData` puts the path into the URL without encoding it; avoid `&`, `#` and `+` in paths read with it.
 
 ## Workflows mapped to the EDM
 
