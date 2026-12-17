@@ -148,3 +148,48 @@ def test_filters(api, state):
     # a filter on a plain index makes the result a list (empty if the item is dropped)
     assert get(client, 'BeamState', state, path='csState[1|eps_axial["value"]<800]') == []
     assert len(get(client, 'BeamState', state, path='csState[0|eps_axial["value"]<800]')) == 1
+
+
+def test_relative_links_with_index(api):
+    """
+    A relative link may point to an item of a list of links; such a structure can be cloned.
+
+    Regression: an index in a relative path (``"..csState[0].rveStates[0].rve"``) was parsed into
+    a tuple instead of a name and an index (an internal error), so it could not be written, and
+    ``clone`` failed for an entity shared after its first occurrence in a list (``tracking``
+    writes such paths).
+    """
+    client, main, users = api
+    data = {
+        # created first, as an item of a list
+        "csState": [{"rveStates": [{"rve": {"origin": {"value": [1, 2, 3], "unit": "mm"}}}]}],
+        # from the CrossSection (beam.cs): two levels up to the BeamState, then down
+        "beam": {"cs": {"rve": "..csState[0].rveStates[0].rve"}},
+    }
+    ID = post(client, 'BeamState', data)
+    d = get(client, 'BeamState', ID)
+    rveId = d['csState'][0]['rveStates'][0]['rve']['meta']['id']
+    assert d['beam']['cs']['rve']['meta']['id'] == rveId
+    # tracking: the second occurrence is a relative path from the top level, with the index
+    assert get(client, 'BeamState', ID, tracking=True)['beam']['cs']['rve'] == '...csState[0].rveStates[0].rve'
+    # a deep copy keeps the RVE shared within the copy
+    r = client.get(f'/api/EDM/{DB}/BeamState/{ID}/clone')
+    assert r.status_code == 200, r.text
+    d2 = get(client, 'BeamState', r.json())
+    rve2 = d2['csState'][0]['rveStates'][0]['rve']['meta']['id']
+    assert rve2 != rveId and d2['beam']['cs']['rve']['meta']['id'] == rve2
+    assert d2['beam']['cs']['rve']['meta']['upstream'] == rveId
+
+
+def test_clone_shares_safe_links(api, state):
+    """Cloning with the safe links of the modified attributes copies only the entities on the way to them."""
+    client, main, users = api
+    mods = 'csState[0].bendingMoment csState[1].bendingMoment'
+    safe = client.get(f'/api/EDM/{DB}/BeamState/{state}/safe-links', params={'paths': mods}).json()
+    r = client.get(f'/api/EDM/{DB}/BeamState/{state}/clone', params={'shallow': ' '.join(safe)})
+    assert r.status_code == 200, r.text
+    d, d2 = get(client, 'BeamState', state), get(client, 'BeamState', r.json())
+    assert d2['meta']['upstream'] == state
+    assert d2['csState'][0]['meta']['id'] != d['csState'][0]['meta']['id']
+    assert d2['beam']['meta']['id'] == d['beam']['meta']['id']
+    assert d2['csState'][0]['rveStates'][0]['meta']['id'] == d['csState'][0]['rveStates'][0]['meta']['id']

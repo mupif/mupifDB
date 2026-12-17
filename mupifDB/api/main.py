@@ -3224,32 +3224,41 @@ class _ObjectTracker:
         self.path2id[self.path2key(path)]=id
         self.id2path[id]=tuple(path)
     def resolve_relpath_to_id(self,*,relpath,curr):
-        tail=relpath
-        where=curr
-        while True:
-            if tail.startswith('.'):
-                tail=tail[1:]
-                where=where[:-1]
-                continue
-            dot=tail.find('.')
-            assert dot!=0
-            if dot>0: head,tail=tail[:dot],tail[dot+1:]
-            else: head,tail=tail,''
-            if m:=re.match(r'^(.*)\[([0-9])+\]$',head): name,ix=m.groups(1),int(m.groups(2))
-            else: name,ix=head,None
-            where.append(_PathEntry(attr=name, index=ix))
-            if tail=='': break
+        '''
+        ID of an object created earlier, given by a relative path.
+
+        Each leading dot of *relpath* ascends one level from *curr* (dots beyond the top-level
+        object are ignored); the rest, in dot notation with plain indices only (e.g.
+        ``beam.cs.rve.materials[1]``), descends from there.
+
+        :param str relpath: the relative path, e.g. ``"...beam.cs.rve"``
+        :param list[_PathEntry] curr: path (from the top-level object) of the object holding the link
+        :return: ID of the object
+        :raises ValueError: if the path is not valid dot notation, or selects several objects
+        :raises RuntimeError: if no object was created at that path (yet)
+        '''
+        rest=relpath.lstrip('.')
+        dots=len(relpath)-len(rest)
+        tail=_parse_path(rest)
+        if any([not ent.isPlain() or ent.filter is not None for ent in tail]): raise ValueError(f'Relative path "{relpath}" may use plain indices only.')
+        where=list(curr[:max(len(curr)-dots,0)])+tail
         key=self.path2key(where)
-        if key not in self.path2id: raise RuntimeError(f'Unable to resolve "{relpath}" relative to "{curr}" (known objects: {" ".join([_unparse_path(p) for p in self.path2id.keys()])}')
+        if key not in self.path2id: raise RuntimeError(f'Unable to resolve "{relpath}" relative to "{_unparse_path(curr)}" (known objects: {" ".join([".".join(p) for p in self.path2id.keys()])})')
         return self.path2id[key]
     def resolve_id_to_relpath(self,*,id,curr):
+        '''
+        Relative path to an object met before, as understood by :meth:`resolve_relpath_to_id`.
+
+        The path always starts at the top-level object: one dot for each level of *curr* (at least
+        enough to get there), then the full path of the object.
+
+        :param str id: ID of the object
+        :param list[_PathEntry] curr: path (from the top-level object) of the link being written
+        :return: the relative path, or ``None`` if the object was not met before
+        '''
         abspath=self.id2path.get(id,None)
         if abspath is None: return None
-        #print(f'{id=} {curr=} {abspath=}')
-        for common in itertools.count(start=0):
-            if curr[:common+1]!=abspath[:common+1]: break
-        #print(f'{common=}')
-        return (len(curr)-common)*'.'+_unparse_path(abspath[common:])
+        return len(curr)*'.'+_unparse_path(abspath)
 
 def _api_value_to_db_rec__attr(item,val,prefix):
     'Convert API value to the DB record (for attribute)'

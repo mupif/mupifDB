@@ -163,7 +163,7 @@ def get(path, **params):
 
 - a dictionary: a new entity of the linked type, created from it (recursively);
 - the ID of an existing entity, which is linked as it is;
-- a relative path to an entity created earlier in the same request, so that one entity is linked from several places. The leading dots ascend from the entity holding the link, one level for each dot (dots beyond the top-level entity are ignored), the rest descends. The simplest form starts with as many dots as needed to reach the top-level entity and continues with the path from there, e.g. `"...beam.cs.rve"`. The target must come earlier in the document.
+- a relative path to an entity created earlier in the same request, so that one entity is linked from several places. The leading dots ascend from the entity holding the link, one level for each dot (dots beyond the top-level entity are ignored), the rest descends (plain indices allowed, e.g. `"..csState[0].rveStates[0].rve"`). The simplest form starts with as many dots as needed to reach the top-level entity and continues with the path from there, e.g. `"...beam.cs.rve"`; this is also how `tracking` writes them. The target must come earlier in the document.
 
 A list of links is a list of these. `meta` may be given with any metadata.
 
@@ -324,7 +324,6 @@ Related endpoints of executions: `GET /api/executions/{uid}/inputs_with_edm` and
 
 Found by reading the code; the EDM has no automated tests against the authenticated API.
 
-- **Relative paths with an index** (`"..materials[1]"`) are not resolved when creating entities (an exception). `GET` with `tracking=true`, and thus `clone`, produce such paths when an entity linked several times is first met as an item of a list of links; cloning such a structure fails. Relative paths also go one level less high in `POST` than they do in the output of `tracking`, which breaks the clone of entities shared below the top level.
 - **Large entities** (stored in GridFS) are read correctly, but `PATCH` on them is silently lost and `find` does not see their attributes.
 - **Permissions**: every authenticated user can read and write every EDM database.
 - **Errors** are reported as HTTP 500, without the reason in the response.
