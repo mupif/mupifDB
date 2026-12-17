@@ -442,67 +442,37 @@ def createOutputEDMMappingObjects(app, eid, outputs):
                 edmpaths.append(path)
 
         for obo in OBO:
-            if obo.createFrom is not None or obo.createNew:
-                # objects of an earlier attempt: replaced (see above)
-                previous = ([obo.id] if obo.id else []) + [i for i in (obo.ids or []) if i and i != obo.id]
-                created = False
-                if obo.createFrom is not None:
-                    source_obo = getOntoBaseObjectByName(OBO, obo.createFrom)
-                    if source_obo is not None:
-                        if source_obo.id is not None and source_obo.id != '':
-                            edm_name = obo.Name
-                            valid_emdpaths = filter(lambda p: p.startswith(edm_name), edmpaths)
-                            valid_emdpaths = [p.replace(obo.Name+'.', '') for p in valid_emdpaths]
+            if not obo.isOutput():
+                continue
+            # objects of an earlier attempt: replaced (see above)
+            previous = ([obo.id] if obo.id else []) + [i for i in (obo.ids or []) if i and i != obo.id]
+            # paths of the outputs written into this root, relative to it
+            prefix = obo.Name + '.'
+            paths = [p[len(prefix):] for p in edmpaths if p.startswith(prefix)]
+            if obo.createFrom is not None:
+                source_obo = getOntoBaseObjectByName(OBO, obo.createFrom)
+                if source_obo is None or not source_obo.id:
+                    print(f"EDM output root {obo.Name} not created: its source {obo.createFrom} has no entity")
+                    continue
+                # entities not on the way to the outputs are shared with the source, not copied
+                safe_links = client.getSafeLinks(DBName=source_obo.DBName, Type=source_obo.EDMEntity, ID=source_obo.id, paths=paths)
 
-                            safe_links = client.getSafeLinks(
-                                DBName=source_obo.DBName,
-                                Type=source_obo.EDMEntity,
-                                ID=source_obo.id,
-                                paths=valid_emdpaths
-                            )
-
-                            if obo.EDMList:
-                                num = getEDMListLength(app=app, eid=eid, edm_name=obo.Name, outputs=outputs)
-                                new_ids = []
-                                for i in range(0, num):
-                                    new_id = client.cloneEDMData(
-                                        DBName=source_obo.DBName,
-                                        Type=source_obo.EDMEntity,
-                                        ID=source_obo.id,
-                                        shallow=safe_links
-                                    )
-                                    new_ids.append(new_id)
-                                client.setExecutionOntoBaseObjectIDs(eid, name=obo.get('Name'), value=new_ids)
-                                created = True
-                                for new_id in new_ids:
-                                    client.setEDMData(DBName=obo.DBName, Type=obo.EDMEntity, ID=new_id, path="meta", data=stamp)
-                            else:
-                                new_id = client.cloneEDMData(
-                                    DBName=source_obo.DBName,
-                                    Type=source_obo.EDMEntity,
-                                    ID=source_obo.id,
-                                    shallow=safe_links
-                                )
-                                client.setExecutionOntoBaseObjectID(eid, name=obo.Name, value=new_id)
-                                created = True
-                                client.setEDMData(DBName=obo.DBName, Type=obo.EDMEntity, ID=new_id, path="meta", data=stamp)
-
-                elif obo.createNew:
-                    edm_name = obo.Name
-                    valid_emdpaths = filter(lambda p: p.startswith(edm_name), edmpaths)
-                    # FIXME: should anchor the match to the beginning only
-                    valid_emdpaths = [p.replace(obo.Name + '.', '') for p in valid_emdpaths] 
-
-                    new_id = client.createEDMData(
-                        DBName=obo.DBName,
-                        Type=obo.EDMEntity,
-                        data=obo.createNew
-                    )
-                    client.setExecutionOntoBaseObjectID(eid, name=obo.Name, value=new_id)
-                    created = True
-                    client.setEDMData(DBName=obo.DBName, Type=obo.EDMEntity, ID=new_id, path="meta", data=stamp)
-                if created:
-                    _markOrphaned(obo, previous, eid, epoch)
+                def make(source_obo=source_obo, safe_links=safe_links):
+                    return client.cloneEDMData(DBName=source_obo.DBName, Type=source_obo.EDMEntity, ID=source_obo.id, shallow=safe_links)
+            else:
+                def make(obo=obo):
+                    return client.createEDMData(DBName=obo.DBName, Type=obo.EDMEntity, data=obo.createNew)
+            if obo.EDMList:
+                # one entity for each item of the DataList output mapped to the root
+                num = getEDMListLength(app=app, eid=eid, edm_name=obo.Name, outputs=outputs)
+                new_ids = [make() for i in range(num)]
+                client.setExecutionOntoBaseObjectIDs(eid, name=obo.Name, value=new_ids)
+            else:
+                new_ids = [make()]
+                client.setExecutionOntoBaseObjectID(eid, name=obo.Name, value=new_ids[0])
+            for new_id in new_ids:
+                client.setEDMData(DBName=obo.DBName, Type=obo.EDMEntity, ID=new_id, path="meta", data=stamp)
+            _markOrphaned(obo, previous, eid, epoch)
         print("Creating EDM output objects finished")
 
 
@@ -553,29 +523,33 @@ def mapInputs(app, eid):
 
 
 def getEDMListLength(app, eid, edm_name, outputs):
+    """
+    Number of entities of the output root *edm_name* with ``EDMList``: the length of the first
+    ``mupif.DataList`` output mapped to the root (its ``EDMPath`` starts with the root name).
+
+    :param app: the workflow (outputs are read by ``get``)
+    :param str eid: execution ID
+    :param str edm_name: name of the root (``EDMMapping[].Name``)
+    :param outputs: output records of the execution (``IODataRecordItem_Model``)
+    :return: the number of items, 0 if no DataList output is mapped to the root
+    :rtype: int
+    """
     for outitem in outputs:
-        if outitem.get('EDMList', False) is True:
-            name = outitem['Name']
-            object_type = outitem['Type']
-            typeID = outitem.TypeID
-            # try to get raw PID from typeID
-            match = re.search(r'\w+\Z', typeID)
-            if match:
-                typeID = match.group()
-
-            objID = outitem.ObjID
-            if not ObjIDIsIterable(objID):
-                objID = [objID]
-
-            for oid in objID:
-                edmpath = outitem.EDMPath
-                if edmpath is not None:
-                    edmpath_base = edmpath.split('.')[0] if len(edmpath.split('.')) else None
-                    if edmpath_base == edm_name:
-                        obj = app.get(mupif.DataID[typeID], None, oid)
-                        if obj.isInstance(mupif.DataList):
-                            return len(obj.objs)
-
+        edmpath = outitem.EDMPath
+        if not edmpath or edmpath.split('.', 1)[0] != edm_name or not outitem.Type.startswith('mupif.DataList'):
+            continue
+        typeID = outitem.TypeID
+        # try to get raw PID from typeID
+        match = re.search(r'\w+\Z', typeID)
+        if match:
+            typeID = match.group()
+        objID = outitem.ObjID
+        if not ObjIDIsIterable(objID):
+            objID = [objID]
+        for oid in objID:
+            obj = app.get(mupif.DataID[typeID], None, oid)
+            if obj.isInstance(mupif.DataList):
+                return len(obj.objs)
     return 0
 
 

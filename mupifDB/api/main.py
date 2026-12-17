@@ -1432,7 +1432,8 @@ def get_edm_execution_uid(uid: str, current_user: User_Model = Depends(get_curre
 def get_edm_execution_uid_entity_iotype(uid: str, entity: str, iotype: Literal['input','output'], current_user: User_Model = Depends(get_current_authenticated_user)) -> List[str]:
     obj = get_edm_execution_uid(uid, current_user=current_user).entity # handles perms
     for m in obj.EDMMapping:
-        T = 'input' if (m.createFrom or m.createNew) else 'output'
+        # roots created by the execution (createFrom, createNew) are its outputs
+        T = 'output' if m.isOutput() else 'input'
         if T == iotype and m.EDMEntity==entity:
             if m.id is not None: return [m.id]
             elif m.ids is not None: return m.ids

@@ -289,8 +289,8 @@ A workflow declares in its metadata the root entities it works with (`EDMMapping
 Each root of `EDMMapping` has a `Name` (used in `EDMPath`), `EDMEntity` (the entity type) and `DBName` (the EDM database), and optionally:
 
 - `createFrom: <name>`: an output root, created by cloning the root of that name;
-- `createNew: {}`: an output root, created as a new, empty entity;
-- `EDMList: true`: the root is a list of entities (`ids`) instead of one (`id`); the inputs and outputs mapped to it are `mupif.DataList`s, one item for each entity.
+- `createNew: {...}`: an output root, created as a new entity from the given attributes (as for `POST {db}/{type}`; `{}` creates an empty entity);
+- `EDMList: true`: the root is a list of entities (`ids`) instead of one (`id`); the inputs and outputs mapped to it are `mupif.DataList`s, one item for each entity. An output root with `EDMList` gets one entity (cloned or new) for each item of the first `DataList` output mapped to it.
 
 Roots without `createFrom` and `createNew` are input roots: the user chooses their entities for each execution, in the web interface or with `PATCH /api/executions/{uid}/set_onto_base_object_id` (`{"name": <root name>, "value": <entity ID>}`) or `set_onto_base_object_ids` (`"value": [<IDs>]`, for `EDMList` roots). An execution created with `no_edm` has no roots, and its inputs are set directly.
 
@@ -322,8 +322,7 @@ Related endpoints of executions: `GET /api/executions/{uid}/inputs_with_edm` and
 
 ## Known limitations
 
-Found by reading the code; the EDM has no automated tests against the authenticated API.
+The EDM API is tested by `mupifDB/api/test_edm_api.py` (on a throwaway MongoDB) and the creation of output roots by `mupifDB/test_edm_attempts.py`.
 
 - **Large entities** (stored in GridFS) are found by `find` only by their metadata, not by their attributes.
 - **Permissions**: every authenticated user can read and write the data of every EDM database; only setting a schema needs administrator rights.
-- **Workflows**: `createNew` creates an empty entity, whatever the dictionary contains; output roots with `createFrom` and `EDMList: true` fail when they are created; `GET /api/edm_execution/{uid}/{entity}/{iotype}` swaps `input` and `output`.

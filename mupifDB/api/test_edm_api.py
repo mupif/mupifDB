@@ -292,3 +292,25 @@ def test_access(api):
         r = client.put(f'/api/EDM/{DB}/Beam/find', json={'filter': f})
         assert r.status_code == 400 and 'not allowed' in r.text, r.text
     assert client.put(f'/api/EDM/{DB}/Beam/find', json={'filter': {'length.value': {'$gt': 0}}}).status_code == 200
+
+
+def test_edm_execution_iotype(api, monkeypatch):
+    """
+    ``/api/edm_execution/{uid}/{entity}/{iotype}`` gives the entities of the input roots for ``input``
+    and of the created (output) roots for ``output``.
+
+    Regression: the roots with ``createFrom``/``createNew`` were returned as inputs, and the others as outputs.
+    """
+    import types
+    client, main, users = api
+    M = main.models.EDMMapping_Model
+    execution = types.SimpleNamespace(entity=types.SimpleNamespace(EDMMapping=[
+        M(Name='in', EDMEntity='BeamState', DBName=DB, id='i1'),
+        M(Name='out', EDMEntity='BeamState', DBName=DB, id='o1', createFrom='in'),
+        M(Name='lst', EDMEntity='Beam', DBName=DB, ids=['n1', 'n2'], createNew={}, EDMList=True),
+    ]))
+    monkeypatch.setattr(main, 'get_edm_execution_uid', lambda uid, current_user: execution)
+    assert client.get('/api/edm_execution/E1/BeamState/input').json() == ['i1']
+    assert client.get('/api/edm_execution/E1/BeamState/output').json() == ['o1']
+    assert client.get('/api/edm_execution/E1/Beam/output').json() == ['n1', 'n2']
+    assert client.get('/api/edm_execution/E1/Beam/input').json() == []

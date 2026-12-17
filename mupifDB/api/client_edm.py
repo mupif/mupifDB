@@ -84,7 +84,7 @@ def createEDMData(DBName, Type, data):
     """
     Create an entity, with nested entities (``POST /api/EDM/{DBName}/{Type}``).
 
-    The keys ``id``, ``ids`` and ``_id`` of *data* (e.g. of a ``createNew`` mapping) are not sent.
+    The key ``_id`` of *data* (a MongoDB ID, never an attribute) is not sent.
 
     :param str DBName: EDM database
     :param str Type: entity type
@@ -95,8 +95,6 @@ def createEDMData(DBName, Type, data):
     """
     payload = _dump(data)
     if isinstance(payload, dict):
-        payload.pop('id', None)
-        payload.pop('ids', None)
         payload.pop('_id', None)
     return rPost(f"api/EDM/{DBName}/{Type}", json=payload, headers=getRequestHeaders())
 

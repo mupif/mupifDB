@@ -106,21 +106,47 @@ class UseCase_Model(MongoObj_Model):
     Description: str=''
     def TEMP_getLookupChildren(self) -> List[TEMP_DbLookup_Model]: return [TEMP_DbLookup_Model(where=where,attrs=['UseCase'],values=[self.ucid]) for where in ('Workflows','WorkflowsHistory')]
 
-class EDMMappingIDs_Model(StrictBase):
-    id: Optional[str]=None
-    ids: Optional[List[str]]=[]
-
 class EDMMapping_Model(StrictBase):
+    '''
+    A root entity of the EDM a workflow works with (an item of ``EDMMapping`` of the workflow
+    metadata); in an execution record, also the entity (or entities) chosen or created for it.
+
+    A root with ``createFrom`` or ``createNew`` is an output root, created by the execution;
+    otherwise it is an input root, chosen by the user.
+    '''
+    #: ID of the entity (roots without ``EDMList``)
     id: Optional[str]=None
+    #: IDs of the entities (roots with ``EDMList``)
     ids: Optional[List[str]]=[]
+    #: name of the root, the first element of ``EDMPath`` of inputs and outputs
     Name: Str_EmptyFromNone=''
+    #: entity type
     EDMEntity: Str_EmptyFromNone=''
+    #: the root is a list of entities (``ids``); its inputs and outputs are DataLists
     EDMList: bool=False
+    #: EDM database
     DBName: Str_EmptyFromNone=''
     OptionsFilter: Dict[str,str]={}
-    createNew: Optional[EDMMappingIDs_Model]=None
+    #: output root created as a new entity from this data (attributes, as for POST /api/EDM/{db}/{type}); ``{}``: an empty entity
+    createNew: Optional[Dict[str,Any]]=None
+    #: output root created as a clone of the root of this name
     createFrom: Optional[str]=None
     # ioType: Optional[Literal['output','input']]=None
+
+    @pydantic.field_validator('createNew', mode='before')
+    @classmethod
+    def _createNew_legacy(cls, v):
+        '''
+        Records stored when ``createNew`` was a model of entity IDs carry ``{"id": None, "ids": []}``
+        (its dump), which stood for "create an empty entity": read it as ``{}``.
+        '''
+        if isinstance(v, dict) and v and set(v.keys()) <= {'id', 'ids'} and v.get('id') is None and not v.get('ids'):
+            return {}
+        return v
+
+    def isOutput(self) -> bool:
+        'Whether the root is created by the execution (``createFrom`` or ``createNew``), i.e. an output root.'
+        return self.createFrom is not None or self.createNew is not None
 
 class InputOutputBase_Model(StrictBase):
     Name: str
