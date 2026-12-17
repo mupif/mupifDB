@@ -140,7 +140,7 @@ def test_filters(api, state):
     assert get(client, 'BeamState', state, path='csState[:].rveStates[:].rve.materials[:|name["value"].endswith("0")].name') == 3 * [{'value': 'mat0'}]
     # on an earlier subscript: the RVE states of the cross-section states with a small axial strain
     r = get(client, 'BeamState', state, path='csState[:|eps_axial["value"]<800].rveStates[:].sigmaHom')
-    assert [v['value'] for v in r] == [89.5, 81.4]
+    assert [v['value'] for v in r] == pytest.approx([89.5, 81.4])     # dtype f is stored as float32
     # metadata and links of the filtered entity
     assert len(get(client, 'BeamState', state, path='csState[:|"tag1" in meta.tags].rveStates[:]')) == 2
     assert len(get(client, 'BeamState', state, path='csState[:|len(rveStates)>1].eps_axial')) == 1
