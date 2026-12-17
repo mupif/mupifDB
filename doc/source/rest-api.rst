@@ -13,10 +13,4 @@ Entity Data Model (EDM)
 .. openapi:: mupifdb-rest-api.openapi.json
    :include: /api/EDM/
 
-
-Demonstration
----------------
-
-.. toctree::
-
-   04-dms-data.ipynb
+The Entity Data Model is described, with examples, in :doc:`edm`.

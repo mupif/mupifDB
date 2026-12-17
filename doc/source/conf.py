@@ -129,7 +129,3 @@ with open('mupifdb-rest-api.openapi.json', 'w') as f:
         routes=app.routes,
         # openapi_prefix=app.openapi_prefix,
     ),f)
-
-# copy files from outside of the doc subdirectory here so that they can be included in the docs
-import shutil
-shutil.copyfile('../../mupifDB/api/edm/jupyter/04-dms-data.ipynb','04-dms-data.ipynb')
