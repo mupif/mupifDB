@@ -253,6 +253,49 @@ class TestFoo:
         import mupifDB.api.demo.workflowdemo01 as demo01
         restApiControl.postWorkflowFiles('useCase1',demo01.__file__,[])
         assert restApiControl.getWorkflowRecord(demo01.WorkflowDemo01().metadata.ID,-1).Timeout==30
+    def test_05_edm_workflow(self,scheduler):
+        '''
+        A workflow mapped to the EDM runs end to end (workflows/edm01.py): its input is read from the
+        input state chosen for the execution, its outputs are written into a clone of that state
+        (sharing what the outputs do not modify) and into an entity created from the data of
+        ``createNew``, both stamped with the execution; the input state is not modified.
+        '''
+        import requests
+        import workflows.edm01 as wfedm01
+        DB=wfedm01.EDM_DB
+        schema=json.load(open(mupifDB.__path__[0]+'/api/edm/dms-schema.json'))
+        r=requests.post(MUPIFDB_REST_SERVER+f'/api/EDM/{DB}/schema',json=schema,params={'force':True},headers=restApiControl.getRequestHeaders(),timeout=30)
+        assert r.status_code==200, r.text
+        bsIn=restApiControl.createEDMData(DB,'BeamState',{'beam':{'length':{'value':2500,'unit':'mm'},'cs':{'rvePositions':{'value':[[1,2,3]],'unit':'m'}}}})
+        restApiControl.postWorkflowFiles('useCase1',wfedm01.__file__,[])
+        wrec=restApiControl.getWorkflowRecord('edm01',-1)
+        assert [m.Name for m in wrec.EDMMapping]==['BS_in','BS_out','Beam_new']
+        assert wrec.EDMMapping[2].createNew=={'density':{'value':2400,'unit':'kg/m3'}}
+        weid=restApiControl.createExecution('edm01',version=wrec.Version,ip='localhost')['inserted_id']
+        restApiControl.setExecutionOntoBaseObjectID(weid,name='BS_in',value=bsIn)
+        restApiControl.scheduleExecution(weid)
+        for i in range(60):
+            exe=restApiControl.getExecutionRecord(weid)
+            if exe.Status in ('Finished','Failed'): break
+            time.sleep(1)
+        if exe.Status!='Finished' and exe.ExecutionLog: print(restApiControl.getBinaryFileByID(exe.ExecutionLog)[0].decode('utf-8'))
+        assert exe.Status=='Finished'
+        roots={m.Name:m for m in exe.EDMMapping}
+        assert roots['BS_in'].id==bsIn
+        out,new=roots['BS_out'].id,roots['Beam_new'].id
+        assert out and new and out!=bsIn
+        # the output state: a clone holding the result, the unchanged cross section shared with the input
+        assert restApiControl.getEDMData(DB,'BeamState',out,'beam.height')=={'value':pytest.approx(5.),'unit':'m'}
+        dIn,dOut=restApiControl.getEDMData(DB,'BeamState',bsIn,''),restApiControl.getEDMData(DB,'BeamState',out,'')
+        assert dOut['beam']['meta']['id']!=dIn['beam']['meta']['id']
+        assert dOut['beam']['cs']['meta']['id']==dIn['beam']['cs']['meta']['id']
+        assert dOut['meta']['execution']==weid and dOut['meta']['upstream']==bsIn
+        # the input state is not modified
+        assert 'height' not in dIn['beam']
+        # the new beam: the data of createNew and the output, stamped with the execution
+        b=restApiControl.getEDMData(DB,'Beam',new,'')
+        assert b['density']=={'value':pytest.approx(2400.),'unit':'kg / m3'} and b['length']['value']==pytest.approx(3.5)
+        assert b['meta']['execution']==weid
     def test_02_web(self,scheduler,web):
         server='http://localhost:'+PORTS['web']
         import requests

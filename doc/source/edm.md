@@ -321,7 +321,7 @@ Related endpoints of executions: `GET /api/executions/{uid}/inputs_with_edm` and
 
 ## Known limitations
 
-The EDM API is tested by `mupifDB/api/test_edm_api.py` (on a throwaway MongoDB) and the creation of output roots by `mupifDB/test_edm_attempts.py`.
+The EDM API is tested by `mupifDB/api/test_edm_api.py` (on a throwaway MongoDB), the creation of output roots by `mupifDB/test_edm_attempts.py`, and a workflow mapped to the EDM end to end, through the scheduler, by `test_05_edm_workflow` in `mupifDB/test_scheduler.py` (workflow `workflows/edm01.py`).
 
 - **Large entities** (stored in GridFS) are found by `find` only by their metadata, not by their attributes.
 - **Permissions**: every authenticated user can read and write the data of every EDM database; only setting a schema needs administrator rights.
