@@ -25,6 +25,10 @@ rich==15.0.0
 pytest-rich
 pytest==9.1.1
 pytest-xprocess
+# mupif's test_heavydata uses pytest.mark.timeout (pinned as in mupif's requirements.txt)
+pytest-timeout==2.4.0
+# fastapi.testclient (starlette's TestClient), used by the API tests, needs httpx2
+httpx2==2.18.1
 requests==2.34.2
 parsy
 attrdict3
@@ -45,3 +49,6 @@ sphinx-rtd-theme
 myst-nb==1.4.0
 python-jose
 passlib
+# password hashing backend of passlib: without it, registering an account fails (MissingBackendError);
+# 4.0.1 is the version tested with passlib
+bcrypt==4.0.1
