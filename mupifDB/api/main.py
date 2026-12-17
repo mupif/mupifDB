@@ -93,6 +93,9 @@ MONITOR_INDEX_PATH = os.path.join(MONITOR_SPA_PATH, "index.html")
 EDM_VISUALIZER_PATH = os.environ.get('EDM_VISUALIZER_PATH', '/var/lib/mupif/EDMVisualizer/dist')
 EDM_VISUALIZER_INDEX_PATH = os.path.join(EDM_VISUALIZER_PATH, "index.html")
 
+#: directory of DT Explorer (``DTExplorer/`` of the DTVisualizer repository), served under ``/dt_explorer/``
+DT_EXPLORER_PATH = os.environ.get('DT_EXPLORER_PATH', '/var/lib/mupif/DTVisualizer/DTExplorer')
+
 # --- MongoDB Connection ---
 client = MongoClient("mongodb://localhost:"+os.environ.get('MUPIFDB_MONGODB_PORT','27017'))
 db = client.MuPIF
@@ -3998,6 +4001,29 @@ app.include_router(base_router, prefix="")
 app.include_router(home_router, prefix="/home")
 app.include_router(monitor_router, prefix="/mon")
 app.include_router(edm_visualizer_router, prefix="/edm_visualizer")
+
+
+def mount_dt_explorer(app: FastAPI, path: str) -> bool:
+    """
+    Serve DT Explorer, the browser tool exploring Digital Twins, under ``/dt_explorer/``: the static files of the
+    directory *path* (``DTExplorer/`` of https://github.com/mupif/DTVisualizer; its page is ``index.html``, its
+    modules, styles and libraries are next to it). Its ``src/config.js`` points to ``/api/`` of the server serving
+    the page, i.e. this API; signing in is asked by the page.
+
+    ``/edm_visualizer/`` serves a single page (``EDM_VISUALIZER_PATH``) and cannot serve DT Explorer, which has
+    several files. Nothing is mounted (``/dt_explorer/`` answers 404) if *path* has no ``index.html``.
+
+    Returns whether it was mounted.
+    """
+    if not os.path.isfile(os.path.join(path, 'index.html')):
+        log.info(f'DT Explorer not served: no {path}/index.html (set DT_EXPLORER_PATH).')
+        return False
+    # html=True: the directory URL serves index.html; StaticFiles refuses paths leaving the directory
+    app.mount('/dt_explorer', StaticFiles(directory=path, html=True), name='dt_explorer')
+    return True
+
+
+mount_dt_explorer(app, DT_EXPLORER_PATH)
 
 
 
