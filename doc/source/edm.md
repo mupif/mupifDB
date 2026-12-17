@@ -263,7 +263,7 @@ This is what the scheduler does for output roots with `createFrom` (see below).
 
 ### Schema and graph
 
-`GET {db}/schema/graphviz` returns the schema as DOT source, e.g. to be rendered with `dot -Tsvg`. `GET {db}/{type}/{id}/graph` returns `[nodes, edges]`, the IDs of the entities reachable from the entity and the `[from, to]` pairs of IDs for the links between them (with `debug=true`, each node is the type and the ID separated by a newline). The [EDM Visualizer](https://github.com/mupif/EDMVisualizer) (served by MuPIF DB under `/edm_visualizer/`) shows these graphs interactively, together with the executions which created the entities and used them.
+`GET {db}/schema/graphviz` returns the schema as DOT source (a JSON string), e.g. to be rendered with `dot -Tsvg`: a record node for each entity type, listing its attributes as `name: dtype[shape] (unit)` and its links as `name[shape] → Type`, and an edge for each link (with a crow's foot for lists of links); `meta`, present in every type, is left out. `GET {db}/{type}/{id}/graph` returns `[nodes, edges]`, the IDs of the entities reachable from the entity and the `[from, to]` pairs of IDs for the links between them (with `debug=true`, each node is the type and the ID separated by a newline). The [EDM Visualizer](https://github.com/mupif/EDMVisualizer) (served by MuPIF DB under `/edm_visualizer/`) shows these graphs interactively, together with the executions which created the entities and used them.
 
 ## Python client
 

@@ -314,3 +314,27 @@ def test_edm_execution_iotype(api, monkeypatch):
     assert client.get('/api/edm_execution/E1/BeamState/output').json() == ['o1']
     assert client.get('/api/edm_execution/E1/Beam/output').json() == ['n1', 'n2']
     assert client.get('/api/edm_execution/E1/Beam/input').json() == []
+
+
+def test_schema_graphviz(api):
+    """
+    The schema as a Graphviz digraph: a record node for each type with its attributes (dtype, shape,
+    unit), an edge for each link (lists of links with a crow's foot); ``meta`` is left out.
+
+    Regression: the attributes (pydantic models) were tested with ``'link' in item``, which is always
+    false, so the graph had no edges and no dtype, shape nor unit.
+    """
+    client, main, users = api
+    r = client.get(f'/api/EDM/{DB}/schema/graphviz')
+    assert r.status_code == 200, r.text
+    dot = r.json()
+    links = [(k, n, i['link'], bool(i.get('shape'))) for k, a in SCHEMA.items() for n, i in a.items() if 'link' in i]
+    edges = [l for l in dot.splitlines() if ' -> ' in l]
+    assert len(edges) == len(links) == 9
+    for k, n, t, many in links:
+        assert f'   "{k}":"{n}" -> "{t}":"_head"' + (' [arrowhead="crow"]' if many else '') + ';' in edges
+    for field in ['<length> length: f (m)', '<rvePositions> rvePositions: f[-1×3] (m)', '<npointz> npointz: i',
+                  '<materials> materials[-1] → MaterialRecord', '<cs> cs → CrossSection']:
+        assert field in dot
+    assert all(f'"{k}" [label="<_head> {k}|' in dot for k in SCHEMA)
+    assert '<meta>' not in dot and dot.startswith('digraph g {') and dot.rstrip().endswith('}')

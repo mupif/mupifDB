@@ -3280,24 +3280,38 @@ def dms_api_schema_graphviz(db: str, current_user: User_Model = Depends(get_curr
     for each entity type, listing its attributes (dtype, shape, unit), and an edge for each link.
     Render it e.g. with ``dot -Tsvg``.
     """
-    sch=GG.schema_get(db,include_id=False).root # root convertes from SchemaSchema to dict
-    graph='digraph g {\n   graph [rankdir="LR"];\n'
-    links=[]
-    for klass in sch:
-        l=f'<_head> {klass}'
-        for name,sub in sch[klass].items():
-            shapeStr=(' ['+'×'.join([str(s) for s in sub['shape']])+']') if 'shape' in sub else ''
-            dtypeStr=(' ('+sub['dtype']+')') if 'dtype' in sub else ''
-            unitStr=(' ['+sub['unit']+']') if 'unit' in sub else ''
-            if 'link' in sub:
-                l+=f'| <{name}> {name}{shapeStr} →'
-                links.append(f'"{klass}":{name} -> "{sub["link"]}":_head;')
+    return _schema_graphviz(GG.schema_get(db,include_id=False).root)
+
+def _schema_graphviz(sch: Dict[str,Dict[str,ItemSchema]]) -> str:
+    '''
+    Graphviz (DOT) digraph of an EDM schema: a record node for each entity type, with a field for
+    each attribute (``name: dtype[shape] (unit)`` for values, ``name[shape] → Type`` for links),
+    and an edge from each link attribute to the linked type (crow's foot for lists of links). The
+    attribute ``meta``, present in every type, is left out.
+
+    :param sch: the schema, entity type → attribute name → :class:`ItemSchema`
+    :return: DOT source
+    '''
+    def esc(s) -> str:
+        'Escape the characters with a meaning in record labels and DOT strings.'
+        return re.sub(r'([{}|<>"\\])',r'\\\1',str(s))
+    def shapeStr(item: ItemSchema) -> str:
+        return ('['+'×'.join([str(d) for d in item.shape])+']') if item.shape else ''
+    nodes,edges=[],[]
+    for klass,attrs in sch.items():
+        fields=[f'<_head> {esc(klass)}']
+        for i,(name,item) in enumerate(attrs.items()):
+            if name=='meta': continue
+            # port of the field: the attribute name, unless it has characters ports cannot have
+            port=name if re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*',name) else f'_attr{i}'
+            if item.link is not None:
+                fields.append(f'<{port}> {esc(name)}{esc(shapeStr(item))} → {esc(item.link)}')
+                edges.append(f'   "{esc(klass)}":"{port}" -> "{esc(item.link)}":"_head"'+(' [arrowhead="crow"]' if item.shape else '')+';')
             else:
-                l+=f'| <{name}> {name}{dtypeStr}{shapeStr}{unitStr}'
-        graph+=f'   "{klass}" [ label = "{l}"; shape="record" ];\n'
-    graph+='\n   '+'\n   '.join(links)
-    graph+='\n}'
-    return graph
+                unit=f' ({item.unit})' if item.unit is not None else ''
+                fields.append(f'<{port}> {esc(name)}: {esc(item.dtype)}{esc(shapeStr(item))}{esc(unit)}')
+        nodes.append(f'   "{esc(klass)}" [label="{"|".join(fields)}"];')
+    return '\n'.join(['digraph g {','   graph [rankdir="LR"];','   node [shape="record"];']+nodes+edges+['}'])+'\n'
 
 @pydantic.dataclasses.dataclass
 class _ObjectTracker:
