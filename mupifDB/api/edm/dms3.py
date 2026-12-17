@@ -640,9 +640,9 @@ def dms_api_object_patch(db:str,type:str,id:str,patchData:PatchData):
     # write the data now
     for R,dat in zip(RR,data):
         if len(R.tail)==0: raise ValueError('Objects cannot be patched (only attributes can)')
-        assert len(R.tail)==1
+        if len(R.tail)>1: raise ValueError(f'Path {path} has too long tail ({_unparse_path(R.tail)}).')
         ent=R.tail[0]
-        if ent.index is not None: raise ValueError('Path {path} indexes an attribute (only whole attribute can be set, not its components).')
+        if ent.hasSubscript(): raise ValueError(f'Path {path} indexes an attribute (only whole attribute can be set, not its components).')
         item=GG.schema_get_type(db,R.type)[ent.attr]
         assert item.link is None
         rec=_api_value_to_db_rec__attr(item,dat,f'{R.type}:{path}')

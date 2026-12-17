@@ -226,3 +226,33 @@ def test_large_entity(api, mongo):
     assert client.put(f'/api/EDM/{DB}/CrossSection/find', json={'filter': {'meta.execution': 'E-large'}}).json() == [ID]
     # each write replaced the GridFS file of the entity
     assert mongo[DB]['fs.files'].count_documents({}) == nFiles
+
+
+def test_errors(api, state):
+    """
+    Errors are reported as 404 (unknown database, type, entity, file) or 400 (invalid request), with the reason.
+
+    Regression: every error was an internal server error (500) without the reason.
+    """
+    client, main, users = api
+    missing = '0123456789abcdef01234567'
+    def status(r, code, text):
+        assert r.status_code == code, r.text
+        assert text in r.json()['detail'], r.text
+    status(client.get(f'/api/EDM/{DB}/BeamState/{missing}'), 404, missing)
+    status(client.get(f'/api/EDM/nosuchdb/BeamState/{state}'), 404, 'nosuchdb')
+    status(client.get(f'/api/EDM/{DB}/NoSuchType/{state}'), 404, 'NoSuchType')
+    status(client.get(f'/api/EDM/{DB}/blob/{missing}'), 404, 'NoFile')
+    status(client.get(f'/api/EDM/{DB}/BeamState/not-an-id'), 400, 'not-an-id')
+    status(client.get(f'/api/EDM/{DB}/BeamState/{state}', params={'path': 'beam.nosuchattr'}), 400, 'nosuchattr')
+    status(client.get(f'/api/EDM/{DB}/BeamState/{state}', params={'path': 'csState.bendingMoment'}), 400, 'subscripted')
+    status(client.get(f'/api/EDM/{DB}/BeamState/{state}', params={'path': 'csState[:|nonsense_name>1]'}), 400, 'filter')
+    status(client.patch(f'/api/EDM/{DB}/BeamState/{state}', json={'path': 'beam.length', 'data': {'value': 1, 'unit': 'kg'}}), 400, 'kg')
+    status(client.patch(f'/api/EDM/{DB}/BeamState/{state}', json={'path': 'csState[:].bendingMoment', 'data': {'value': 1, 'unit': 'kN*m'}}), 400, 'list')
+    status(client.patch(f'/api/EDM/{DB}/BeamState/{state}', json={'path': 'beam.length.value', 'data': {'value': 1, 'unit': 'm'}}), 400, 'tail')
+    status(client.post(f'/api/EDM/{DB}/Beam', json={'nosuchattr': 1}), 400, 'nosuchattr')
+    status(client.post(f'/api/EDM/{DB}/Beam', json={'length': {'unit': 'm'}}), 400, 'value')
+    # a relative link to nothing created (yet)
+    status(client.post(f'/api/EDM/{DB}/BeamState', json={'beam': {'cs': {'rve': '..csState[3].rveStates[0].rve'}}}), 400, 'Unable to resolve')
+    # the entity is unchanged by the refused writes
+    assert get(client, 'BeamState', state, path='beam.length') == {'value': 2.5, 'unit': 'm'}

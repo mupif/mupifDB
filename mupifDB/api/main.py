@@ -2700,11 +2700,43 @@ async def get_monitor_file(file_path: str):
 # ---
 # --------------------------------------------------
 
+def _edm_error_detail(e: BaseException) -> str:
+    'Message of exception *e* for an HTTP error response (KeyError quotes its message otherwise).'
+    if isinstance(e,KeyError) and len(e.args)==1 and isinstance(e.args[0],str): return e.args[0]
+    return f'{e.__class__.__name__}: {e}'
+
+def _edm_http_errors(func):
+    '''
+    Report the errors of an EDM endpoint as HTTP errors with the reason, instead of 500.
+
+    404: unknown database (no schema), entity type, entity or file (``KeyError``,
+    ``gridfs.errors.NoFile``); 400: invalid path, value, schema or filter (``ValueError``,
+    ``IndexError``, ``AttributeError``, ``TypeError``, ``RuntimeError``, ``AssertionError``,
+    invalid IDs, incompatible units). HTTP errors raised by the endpoint pass unchanged.
+
+    :param func: the endpoint function (synchronous)
+    :return: the wrapped function, with the signature of *func* (as FastAPI reads it)
+    '''
+    import functools
+    @functools.wraps(func)
+    def wrapper(*args,**kw):
+        try:
+            return func(*args,**kw)
+        except HTTPException:
+            raise
+        except (KeyError,gridfs.errors.NoFile) as e:
+            raise HTTPException(status_code=404,detail=_edm_error_detail(e)) from e
+        except (ValueError,IndexError,AttributeError,TypeError,RuntimeError,AssertionError,InvalidId,au.UnitsError) as e:
+            raise HTTPException(status_code=400,detail=_edm_error_detail(e)) from e
+    return wrapper
+
+
 class M_FindParams(BaseModel):
     filter: dict
 
 
 @api_router.put("/EDM/{db}/{type}/find", tags=["EDM"])
+@_edm_http_errors
 def edm_find(db: str, type: str, data: M_FindParams, current_user: User_Model = Depends(get_current_authenticated_user)):
     """
     IDs of the entities of type *type* in the EDM database *db* which match a MongoDB query.
@@ -3134,6 +3166,7 @@ class _LinkTracker:
     edges: Set[Tuple[str,str]]=pydantic.dataclasses.Field(default_factory=set)
 
 @api_router.get('/EDM/{db}/{type}/{id}/graph', tags=["EDM"])
+@_edm_http_errors
 def _make_link_digraph(db: str, type: str, id:str, debug:bool=False, current_user: User_Model = Depends(get_current_authenticated_user)) -> Tuple[Set[str],Set[Tuple[str,str]]]:
     """
     Graph of the entities reachable from entity *id* of type *type* through links.
@@ -3162,6 +3195,7 @@ def _make_link_digraph(db: str, type: str, id:str, debug:bool=False, current_use
 ## schema POST, GET
 ## 
 @api_router.post('/EDM/{db}/schema', tags=["EDM"])
+@_edm_http_errors
 def dms_api_schema_post(db: str, schema: SchemaSchema, force:bool=False, current_user: User_Model = Depends(get_current_authenticated_user)):
     """
     Set the EDM schema of the database *db* (the database is created if it does not exist).
@@ -3181,6 +3215,7 @@ def dms_api_schema_post(db: str, schema: SchemaSchema, force:bool=False, current
     GG.schema_invalidate_cache()
 
 @api_router.get('/EDM/{db}/schema', tags=["EDM"])
+@_edm_http_errors
 def dms_api_schema_get(db: str, include_id:bool=False, current_user: User_Model = Depends(get_current_authenticated_user)):
     """
     The EDM schema of the database *db*, with the attribute ``meta`` added to every type.
@@ -3189,6 +3224,7 @@ def dms_api_schema_get(db: str, include_id:bool=False, current_user: User_Model 
     return GG.schema_get(db,include_id=include_id)
 
 @api_router.get('/EDM/{db}/schema/graphviz', tags=["EDM"])
+@_edm_http_errors
 def dms_api_schema_graphviz(db: str, current_user: User_Model = Depends(get_current_authenticated_user)):
     """
     The EDM schema of the database *db* as a Graphviz digraph (DOT source, as a string): a record node
@@ -3325,6 +3361,7 @@ class PatchData(pydantic.BaseModel):
     data: Union[List[Dict[str,Any]],Dict[str,Any]]
 
 @api_router.patch('/EDM/{db}/{type}/{id}', tags=["EDM"])
+@_edm_http_errors
 def dms_api_object_patch(db:str, type:str, id:str,patchData:PatchData, current_user: User_Model = Depends(get_current_authenticated_user), _lease=Depends(require_lease_if_given)):
     """
     Set attributes of the entities addressed by a dot-notation path from entity *id* of type *type*.
@@ -3353,9 +3390,9 @@ def dms_api_object_patch(db:str, type:str, id:str,patchData:PatchData, current_u
     # write the data now
     for R,dat in zip(RR,data):
         if len(R.tail)==0: raise ValueError('Objects cannot be patched (only attributes can)')
-        assert len(R.tail)==1
+        if len(R.tail)>1: raise ValueError(f'Path {path} has too long tail ({_unparse_path(R.tail)}).')
         ent=R.tail[0]
-        if ent.index is not None: raise ValueError('Path {path} indexes an attribute (only whole attribute can be set, not its components).')
+        if ent.hasSubscript(): raise ValueError(f'Path {path} indexes an attribute (only whole attribute can be set, not its components).')
         item=GG.schema_get_type(db,R.type)[ent.attr]
         assert item.link is None
         rec=_api_value_to_db_rec__attr(item,dat,f'{R.type}:{path}')
@@ -3364,6 +3401,7 @@ def dms_api_object_patch(db:str, type:str, id:str,patchData:PatchData, current_u
 
 
 @api_router.post('/EDM/{db}/{type}', tags=["EDM"])
+@_edm_http_errors
 def dms_api_object_post(db: str, type:str, data:dict, current_user: User_Model = Depends(get_current_authenticated_user), _lease=Depends(require_lease_if_given)) -> str:
     """
     Create an entity of type *type* in the database *db*, with nested entities; returns its ID.
@@ -3424,6 +3462,7 @@ def dms_api_object_post(db: str, type:str, data:dict, current_user: User_Model =
 
 
 @api_router.post('/EDM/{db}/blob/upload', tags=["EDM"])
+@_edm_http_errors
 def dms_api_blob_upload(db: str, blob: fastapi.UploadFile, current_user: User_Model = Depends(get_current_authenticated_user), _lease=Depends(require_lease_if_given)) -> str:
     """
     Store a file (multipart form field ``blob``) in the GridFS of the database *db*; returns its ID.
@@ -3436,6 +3475,7 @@ def dms_api_blob_upload(db: str, blob: fastapi.UploadFile, current_user: User_Mo
 
 
 @api_router.get('/EDM/{db}/blob/{uid}', tags=["EDM"])
+@_edm_http_errors
 def dms_api_blob_get(db: str, uid: str, tdir=Depends(get_temp_dir), current_user: User_Model = Depends(get_current_authenticated_user)):
     """
     Download the file *uid* stored by ``blob/upload``, with its original name in the
@@ -3514,6 +3554,7 @@ def dms_api_get_executions_using_entity(
 # FIXME: paths is a space-delimited array
 #
 @api_router.get('/EDM/{db}/{type}/{id}/safe-links', tags=["EDM"])
+@_edm_http_errors
 def dms_api_path_safe_links(db:str, type:str, id:str, paths:str='', debug:bool=False, current_user: User_Model = Depends(get_current_authenticated_user)) -> List[str]:
     """
     IDs of the entities reachable from entity *id* which a clone can share instead of copying, given
@@ -3550,6 +3591,7 @@ def dms_api_path_safe_links(db:str, type:str, id:str, paths:str='', debug:bool=F
 
 
 @api_router.get('/EDM/{db}/{type}/{id}/clone', tags=["EDM"])
+@_edm_http_errors
 def dms_api_path_clone_get(db:str,type:str,id:str,shallow:str='', current_user: User_Model = Depends(get_current_authenticated_user), _lease=Depends(require_lease_if_given)) -> str:
     """
     Copy entity *id* of type *type* together with the entities reachable from it; returns the ID of
@@ -3567,6 +3609,7 @@ def dms_api_path_clone_get(db:str,type:str,id:str,shallow:str='', current_user: 
 # FIXME: shallow is space-delimited list
 #
 @api_router.get('/EDM/{db}/{type}/{id}', tags=["EDM"])
+@_edm_http_errors
 def dms_api_path_get(db:str,type:str,id:str,path: Optional[str]=None, max_level:int=-1, tracking:bool=False, meta:bool=True, shallow:str='', current_user: User_Model = Depends(get_current_authenticated_user)) -> typing.Union[dict,List[dict]]:
     """
     Read entity *id* of type *type*, or the data a dot-notation *path* addresses from it.
@@ -3631,6 +3674,7 @@ def dms_api_path_get(db:str,type:str,id:str,path: Optional[str]=None, max_level:
 
 
 @api_router.get('/EDM/{db}', tags=["EDM"])
+@_edm_http_errors
 def dms_api_type_list(db: str, current_user: User_Model = Depends(get_current_authenticated_user)):
     """
     The entity types defined by the schema of the database *db*.
@@ -3639,6 +3683,7 @@ def dms_api_type_list(db: str, current_user: User_Model = Depends(get_current_au
 
 
 @api_router.get('/EDM/{db}/{type}', tags=["EDM"], response_model=models.EDMEntityCollectionResponse)
+@_edm_http_errors
 def dms_api_object_list(
     db: str,
     type: str,

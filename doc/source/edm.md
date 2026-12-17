@@ -139,7 +139,7 @@ All endpoints are under `/api/EDM/` and need an authenticated user, like the res
 
 The writing endpoints (`POST` of entities and files, `PATCH`, `clone`) accept the header `X-MupifDB-Lease`, sent by a workflow run by the scheduler: the write is refused with 409 if the lease of the execution is no longer current (the execution was taken over by another attempt). Requests without the header are not checked.
 
-Requests whose body does not have the expected structure are refused with 422. Other errors (an unknown ID, a path or a value not matching the schema) are reported as 500, with the reason in the log of the API.
+Requests whose body does not have the expected structure are refused with 422. An unknown database (one without a schema), entity type, entity or file is reported as 404; an invalid request (a path, a value or a filter not matching the schema, incompatible units, an invalid ID) as 400. The response gives the reason in `detail`.
 
 The examples use Python with `requests`; any HTTP client works the same way:
 
@@ -326,5 +326,4 @@ Found by reading the code; the EDM has no automated tests against the authentica
 
 - **Large entities** (stored in GridFS) are found by `find` only by their metadata, not by their attributes.
 - **Permissions**: every authenticated user can read and write every EDM database.
-- **Errors** are reported as HTTP 500, without the reason in the response.
 - **Workflows**: `createNew` creates an empty entity, whatever the dictionary contains; output roots with `createFrom` and `EDMList: true` fail when they are created; `GET /api/edm_execution/{uid}/{entity}/{iotype}` swaps `input` and `output`.
