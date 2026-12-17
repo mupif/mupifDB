@@ -20,6 +20,7 @@ This is a preliminary MupifDB documentation.
    scheduler-api.rst
    scheduler-smoketest-results.md
    model-registry.md
+   edm.md
    rest-api.rst
 
 
