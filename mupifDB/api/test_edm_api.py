@@ -256,3 +256,39 @@ def test_errors(api, state):
     status(client.post(f'/api/EDM/{DB}/BeamState', json={'beam': {'cs': {'rve': '..csState[3].rveStates[0].rve'}}}), 400, 'Unable to resolve')
     # the entity is unchanged by the refused writes
     assert get(client, 'BeamState', state, path='beam.length') == {'value': 2.5, 'unit': 'm'}
+
+
+def test_access(api):
+    """
+    Setting a schema needs an administrator; the EDM endpoints do not reach databases without an
+    EDM schema (MuPIF DB's own, MongoDB's system databases) nor run JavaScript in queries.
+
+    Regression: any user could replace a schema; find, listing and files accessed any database and
+    collection by name (e.g. ``/api/EDM/MuPIF/user/find`` with a regular expression on password
+    hashes), and find accepted ``$where``.
+    """
+    client, main, users = api
+    missing = '0123456789abcdef01234567'
+    client.current['user'] = users['plain']
+    try:
+        assert client.post(f'/api/EDM/{DB}/schema', json=SCHEMA, params={'force': True}).status_code == 403
+        # data can still be read and written by any user
+        assert client.get(f'/api/EDM/{DB}').status_code == 200
+        assert client.post(f'/api/EDM/{DB}/Beam', json={'length': {'value': 1, 'unit': 'm'}}).status_code == 200
+    finally:
+        client.current['user'] = users['admin']
+    main_db = main.db.name
+    for r in [client.put(f'/api/EDM/{main_db}/user/find', json={'filter': {}}),
+              client.get(f'/api/EDM/{main_db}/user'),
+              client.get(f'/api/EDM/{main_db}/blob/{missing}'),
+              client.put('/api/EDM/admin/system.users/find', json={'filter': {}}),
+              client.put(f'/api/EDM/{DB}/NoSuchType/find', json={'filter': {}}),
+              client.get(f'/api/EDM/{DB}/NoSuchType')]:
+        assert r.status_code == 404, r.text
+    assert client.post(f'/api/EDM/{main_db}/schema', json=SCHEMA, params={'force': True}).status_code == 400
+    assert client.post('/api/EDM/edmtest-other/schema', json={'blob': {'x': {}}}).status_code == 400
+    for f in [{'$where': 'true'},
+              {'$and': [{'meta': {'$exists': True}}, {'$expr': {'$function': {'body': 'function() {return true}', 'args': [], 'lang': 'js'}}}]}]:
+        r = client.put(f'/api/EDM/{DB}/Beam/find', json={'filter': f})
+        assert r.status_code == 400 and 'not allowed' in r.text, r.text
+    assert client.put(f'/api/EDM/{DB}/Beam/find', json={'filter': {'length.value': {'$gt': 0}}}).status_code == 200

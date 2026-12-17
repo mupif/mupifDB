@@ -12,7 +12,7 @@ Every EDM database is a separate MongoDB database (e.g. `dms0`), next to the `Mu
 - one collection for every entity type of the schema, one document per entity;
 - the GridFS collections (`fs.files`, `fs.chunks`) with stored files and very large entities.
 
-A database is created by setting its schema (`POST /api/EDM/{db}/schema`). The schema maps each entity type to its attributes, each attribute described by:
+A database is created by setting its schema (`POST /api/EDM/{db}/schema`, administrators only). The database of MuPIF DB itself (`MuPIF`) and the system databases of MongoDB (`admin`, `local`, `config`) cannot be EDM databases, and the EDM endpoints do not access databases without a schema. The schema maps each entity type to its attributes, each attribute described by:
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -72,7 +72,7 @@ An example, a shortened version of `mupifDB/api/edm/dms-schema.json` (a beam wit
 
 An existing schema is replaced only with `force=true`. The entities already stored are neither converted nor checked against the new schema; reading an entity with an attribute the schema no longer has fails. The API caches the schema of each database in its process: after replacing a schema, restart the API if it runs several worker processes.
 
-Do not name entity types `schema` or `blob`: their collections or URLs collide with those of the schema and of the stored files.
+Entity types may not be named `schema` or `blob`: their collections or URLs would collide with those of the schema and of the stored files.
 
 ## Values
 
@@ -122,12 +122,12 @@ All endpoints are under `/api/EDM/` and need an authenticated user, like the res
 
 | Endpoint | Purpose |
 |---|---|
-| `POST {db}/schema?force=` | set the schema (creates the database) |
+| `POST {db}/schema?force=` | set the schema (creates the database); administrators only |
 | `GET {db}/schema` | the schema |
 | `GET {db}/schema/graphviz` | the schema as a Graphviz (DOT) digraph |
 | `GET {db}` | the entity types |
 | `GET {db}/{type}?page=&pageSize=` | the entities of a type, paginated, with their metadata and the executions which created them |
-| `PUT {db}/{type}/find` | IDs of the entities matching a MongoDB query |
+| `PUT {db}/{type}/find` | IDs of the entities matching a MongoDB query (without server-side JavaScript: `$where`, `$function`, `$accumulator`) |
 | `POST {db}/{type}` | create an entity with nested entities; returns its ID |
 | `GET {db}/{type}/{id}?path=&max_level=&tracking=&meta=&shallow=` | read an entity, or data addressed by a path |
 | `PATCH {db}/{type}/{id}` | set attributes addressed by a path |
@@ -325,5 +325,5 @@ Related endpoints of executions: `GET /api/executions/{uid}/inputs_with_edm` and
 Found by reading the code; the EDM has no automated tests against the authenticated API.
 
 - **Large entities** (stored in GridFS) are found by `find` only by their metadata, not by their attributes.
-- **Permissions**: every authenticated user can read and write every EDM database.
+- **Permissions**: every authenticated user can read and write the data of every EDM database; only setting a schema needs administrator rights.
 - **Workflows**: `createNew` creates an empty entity, whatever the dictionary contains; output roots with `createFrom` and `EDMList: true` fail when they are created; `GET /api/edm_execution/{uid}/{entity}/{iotype}` swaps `input` and `output`.

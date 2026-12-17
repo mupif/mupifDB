@@ -2731,6 +2731,44 @@ def _edm_http_errors(func):
     return wrapper
 
 
+#: MongoDB databases which are never EDM databases: the database of MuPIF DB itself and the system ones
+_EDM_RESERVED_DBS={db.name,'admin','local','config'}
+
+#: entity type names colliding with the collections or URLs of an EDM database (schema, files)
+_EDM_RESERVED_TYPES={'schema','blob'}
+
+#: query operators which run JavaScript on the database server, refused in EDM queries
+_EDM_FORBIDDEN_QUERY_OPERATORS={'$where','$function','$accumulator'}
+
+def _edm_check_db(edmDb: str, type: Optional[str]=None) -> None:
+    '''
+    Check that *edmDb* is an EDM database (it has a schema and is not reserved) and that *type*, if
+    given, is one of its entity types. Endpoints accessing collections or files of the database
+    directly (not through the schema) call this first.
+
+    :param str edmDb: name of the database
+    :param str type: entity type, or ``None``
+    :raises KeyError: if the database is reserved or has no schema, or the type is not in the schema
+    '''
+    if edmDb in _EDM_RESERVED_DBS: raise KeyError(f'{edmDb} is not an EDM database.')
+    sch=GG.schema_get(edmDb) # KeyError if the database has no schema
+    if type is not None and type not in sch.root: raise KeyError(f'No entity type {type} in the schema of the EDM database {edmDb}.')
+
+def _edm_check_query(query: Any) -> None:
+    '''
+    Refuse operators running JavaScript on the database server in a MongoDB *query* (recursively).
+
+    :param query: the query (dictionaries and lists are searched)
+    :raises ValueError: if the query uses one of *_EDM_FORBIDDEN_QUERY_OPERATORS*
+    '''
+    if isinstance(query,dict):
+        for k,v in query.items():
+            if k in _EDM_FORBIDDEN_QUERY_OPERATORS: raise ValueError(f'The query operator {k} is not allowed.')
+            _edm_check_query(v)
+    elif isinstance(query,list):
+        for v in query: _edm_check_query(v)
+
+
 class M_FindParams(BaseModel):
     filter: dict
 
@@ -2745,9 +2783,12 @@ def edm_find(db: str, type: str, data: M_FindParams, current_user: User_Model = 
     value attribute is a sub-document, e.g. ``{"name.value": "mat0"}`` or
     ``{"length.value": {"$gt": 2}}`` (numbers in the unit of the schema); metadata are under ``meta``,
     e.g. ``{"meta.execution": "<execution ID>"}``. An empty filter matches all entities. Very large
-    entities (stored in GridFS) are never matched by their attributes.
+    entities (stored in GridFS) are never matched by their attributes. Operators running JavaScript
+    on the server (``$where``, ``$function``, ``$accumulator``) are refused.
     """
-    res = client[db][type].find(data.filter)
+    _edm_check_db(db,type)
+    _edm_check_query(data.filter)
+    res = GG.db_get(db)[type].find(data.filter)
     ids = [str(r["_id"]) for r in res]
     return ids
 
@@ -3205,7 +3246,14 @@ def dms_api_schema_post(db: str, schema: SchemaSchema, force:bool=False, current
     It is validated (units known to astropy, links to defined types, ...), and the attribute ``meta`` is
     added to every type. An existing schema is replaced only with *force*; the stored entities are
     neither converted nor checked against the new schema. The schema is cached by the API process.
+
+    Setting a schema needs administrator rights. The databases of MuPIF DB itself and the system
+    databases of MongoDB cannot be used, nor entity types named ``schema`` or ``blob``.
     """
+    if not current_user.rights_admin:
+        raise HTTPException(status_code=403, detail="Setting an EDM schema needs administrator rights.")
+    if db in _EDM_RESERVED_DBS: raise ValueError(f'{db} cannot be an EDM database.')
+    if (bad:=_EDM_RESERVED_TYPES & set(schema.root.keys())): raise ValueError(f'Reserved entity type names: {", ".join(sorted(bad))}.')
     coll=GG.db_get(db)['schema']
     if (s:=coll.find_one()) is not None and not force: raise ValueError('Schema already defined (use force=True if you are sure).')
     if s is not None: coll.delete_one(s)
@@ -3470,6 +3518,7 @@ def dms_api_blob_upload(db: str, blob: fastapi.UploadFile, current_user: User_Mo
     Entities refer to stored files by ID, e.g. by an ``object`` attribute ``{"FileID": "<ID>"}``. The
     lease header is checked as for PATCH.
     """
+    _edm_check_db(db)
     fs = gridfs.GridFS(GG.db_get(db))
     return str(fs.put(blob.file, filename=blob.filename))
 
@@ -3481,6 +3530,7 @@ def dms_api_blob_get(db: str, uid: str, tdir=Depends(get_temp_dir), current_user
     Download the file *uid* stored by ``blob/upload``, with its original name in the
     ``Content-Disposition`` header.
     """
+    _edm_check_db(db)
     fs = gridfs.GridFS(GG.db_get(db))
     foundfile = fs.get(bson.objectid.ObjectId(uid))
     wfile = io.BytesIO(foundfile.read())
@@ -3702,6 +3752,7 @@ def dms_api_object_list(
     if pageSize < 1:
         pageSize = 20
 
+    _edm_check_db(db,type)
     collection = GG.db_get(db)[type]
     skip = (page - 1) * pageSize
 
