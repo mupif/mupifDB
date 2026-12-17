@@ -377,3 +377,28 @@ def test_schema_dry_run(api, mongo):
     finally:
         client.current['user'] = users['admin']
     assert mongo[DB]['schema'].find_one() == before
+
+
+def test_schema_usage(api, mongo):
+    """
+    GET /api/EDM/{db}/schema/usage counts the stored entities per type and attribute, the large (GridFS)
+    entities, the stored attributes the schema does not have, and collections without a type.
+    """
+    client, main, users = api
+    db = 'edmtest-usage'
+    mongo.drop_database(db)
+    r = client.post(f'/api/EDM/{db}/schema', json={'A': {'x': {'unit': 'm'}, 'y': {}, 'l': {'link': 'B'}}, 'B': {}})
+    assert r.status_code == 200, r.text
+    for body in [{'x': {'value': 1, 'unit': 'm'}, 'l': {}}, {'x': {'value': 2, 'unit': 'm'}, 'y': 3}, {}]:
+        assert client.post(f'/api/EDM/{db}/A', json=body).status_code == 200
+    mongo[db]['A'].update_one({'y': {'$exists': True}}, {'$set': {'z': 1}})         # not in the schema
+    mongo[db]['A'].insert_one({'__gridfs_file__': '0' * 24, 'meta': {}})          # a large entity (stub)
+    mongo[db]['Orphan'].insert_many([{'a': 1}, {'a': 2}])                         # no type in the schema
+    r = client.get(f'/api/EDM/{db}/schema/usage')
+    assert r.status_code == 200, r.text
+    u = r.json()
+    assert u['types']['A'] == {'entities': 4, 'large': 1, 'attributes': {'x': 2, 'y': 1, 'l': 1}, 'unknownAttributes': {'z': 1}}
+    assert u['types']['B'] == {'entities': 1, 'large': 0, 'attributes': {}, 'unknownAttributes': {}}
+    assert u['collectionsWithoutType'] == {'Orphan': 2}
+    assert client.get('/api/EDM/nosuchdb/schema/usage').status_code == 404
+    mongo.drop_database(db)

@@ -3288,6 +3288,43 @@ def dms_api_schema_graphviz(db: str, current_user: User_Model = Depends(get_curr
     """
     return _schema_graphviz(GG.schema_get(db,include_id=False).root)
 
+@api_router.get('/EDM/{db}/schema/usage', tags=["EDM"])
+@_edm_http_errors
+def dms_api_schema_usage(db: str, current_user: User_Model = Depends(get_current_authenticated_user)) -> dict:
+    """
+    What the stored data of the EDM database *db* use of its schema (e.g. before the schema is replaced).
+
+    Returns ``{"types": {<type>: {"entities", "large", "attributes", "unknownAttributes"}},
+    "collectionsWithoutType": {<collection>: <documents>}}``: for every entity type of the schema, the number
+    of stored entities, of large ones (stored in GridFS: their attributes are not counted), the number of
+    entities storing each attribute of the schema, and the attributes stored but not in the schema (entities
+    storing them cannot be read), with their counts; and the collections with data but no entity type in the
+    schema (except the schema and the GridFS collections).
+    """
+    _edm_check_db(db)
+    sch = GG.schema_get(db).root
+    database = GG.db_get(db)
+    internal = {'_id', 'meta', '__gridfs_file__'}
+    types = {}
+    for t, attrs in sch.items():
+        coll = database[t]
+        stored = {d['_id']: d['n'] for d in coll.aggregate([
+            {'$project': {'kv': {'$objectToArray': '$$ROOT'}}},
+            {'$unwind': '$kv'},
+            {'$group': {'_id': '$kv.k', 'n': {'$sum': 1}}}])}
+        types[t] = {
+            'entities': coll.count_documents({}),
+            'large': stored.get('__gridfs_file__', 0),
+            'attributes': {a: stored.get(a, 0) for a in attrs if a not in internal},
+            'unknownAttributes': {k: n for k, n in stored.items() if k not in attrs and k not in internal},
+        }
+    others = {}
+    for name in database.list_collection_names():
+        if name in sch or name == 'schema' or name.startswith('fs.') or name.startswith('system.'): continue
+        if (n := database[name].estimated_document_count()) > 0: others[name] = n
+    return {'types': types, 'collectionsWithoutType': dict(sorted(others.items()))}
+
+
 def _schema_graphviz(sch: Dict[str,Dict[str,ItemSchema]]) -> str:
     '''
     Graphviz (DOT) digraph of an EDM schema: a record node for each entity type, with a field for

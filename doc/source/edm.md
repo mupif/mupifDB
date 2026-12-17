@@ -125,6 +125,7 @@ All endpoints are under `/api/EDM/` and need an authenticated user, like the res
 | `POST {db}/schema?force=&dry_run=` | set the schema (creates the database); administrators only. With `dry_run=true`: only validate it and return it as it would be stored (any user) |
 | `GET {db}/schema` | the schema |
 | `GET {db}/schema/graphviz` | the schema as a Graphviz (DOT) digraph |
+| `GET {db}/schema/usage` | stored data per type: entities, large (GridFS) ones, entities per attribute, stored attributes not in the schema, collections without a type |
 | `GET /api/EDM/` | the EDM databases (with a schema; not MuPIF DB's own nor MongoDB's system databases) |
 | `GET {db}` | the entity types |
 | `GET {db}/{type}?page=&pageSize=` | the entities of a type, paginated, with their metadata and the executions which created them |
