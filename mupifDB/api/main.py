@@ -4007,8 +4007,8 @@ def mount_dt_explorer(app: FastAPI, path: str) -> bool:
     """
     Serve DT Explorer, the browser tool exploring Digital Twins, under ``/dt_explorer/``: the static files of the
     directory *path* (``DTExplorer/`` of https://github.com/mupif/DTVisualizer; its page is ``index.html``, its
-    modules, styles and libraries are next to it). Its ``src/config.js`` points to ``/api/`` of the server serving
-    the page, i.e. this API; signing in is asked by the page.
+    modules, styles and libraries are next to it). Its ``src/config.js`` points to ``../api/``, relative to the page:
+    this API, also behind a proxy serving both under a prefix; signing in is asked by the page.
 
     ``/edm_visualizer/`` serves a single page (``EDM_VISUALIZER_PATH``) and cannot serve DT Explorer, which has
     several files. Nothing is mounted (``/dt_explorer/`` answers 404) if *path* has no ``index.html``.
