@@ -93,8 +93,8 @@ MONITOR_INDEX_PATH = os.path.join(MONITOR_SPA_PATH, "index.html")
 EDM_VISUALIZER_PATH = os.environ.get('EDM_VISUALIZER_PATH', '/var/lib/mupif/EDMVisualizer/dist')
 EDM_VISUALIZER_INDEX_PATH = os.path.join(EDM_VISUALIZER_PATH, "index.html")
 
-#: directory of DT Explorer (``DTExplorer/`` of the DTVisualizer repository), served under ``/dt_explorer/``
-DT_EXPLORER_PATH = os.environ.get('DT_EXPLORER_PATH', '/var/lib/mupif/DTVisualizer/DTExplorer')
+#: directory of the Explorer (``Explorer/`` of the DTExplorer repository), served under ``/dt_explorer/``
+DT_EXPLORER_PATH = os.environ.get('DT_EXPLORER_PATH', '/var/lib/mupif/DTExplorer/Explorer')
 
 # --- MongoDB Connection ---
 client = MongoClient("mongodb://localhost:"+os.environ.get('MUPIFDB_MONGODB_PORT','27017'))
@@ -4006,7 +4006,7 @@ app.include_router(edm_visualizer_router, prefix="/edm_visualizer")
 def mount_dt_explorer(app: FastAPI, path: str) -> bool:
     """
     Serve DT Explorer, the browser tool exploring Digital Twins, under ``/dt_explorer/``: the static files of the
-    directory *path* (``DTExplorer/`` of https://github.com/mupif/DTVisualizer; its page is ``index.html``, its
+    directory *path* (``Explorer/`` of https://github.com/mupif/DTExplorer; its page is ``index.html``, its
     modules, styles and libraries are next to it). Its ``src/config.js`` points to ``../api/``, relative to the page:
     this API, also behind a proxy serving both under a prefix; signing in is asked by the page.
 
