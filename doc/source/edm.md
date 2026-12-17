@@ -81,7 +81,7 @@ Values are sent and returned as JSON. On writing, they are validated against the
 | dtype | Written as | Stored and returned as |
 |---|---|---|
 | `f`, `i`, `?` with a unit | `{"value": 2500, "unit": "mm"}`; arrays as nested lists, `{"value": [[1,2,3],[4,5,6]], "unit": "mm"}` | `{"value": 2.5, "unit": "m"}`, converted to the unit of the schema |
-| `f`, `i`, `?` without a unit | `{"value": 2}`, or a bare number `2` | `{"value": 2}` |
+| `f`, `i`, `?` without a unit | `{"value": 2}`, or bare: `2`, `[1, 2, 3]` | `{"value": 2}` |
 | `str` | `{"value": "mat0"}`; arrays of strings as nested lists | `{"value": "mat0"}` |
 | `bytes` | `{"value": "<text, e.g. base64>", "encoding": "base64"}` | the same |
 | `object` | any JSON | the same |
@@ -90,7 +90,6 @@ Values are sent and returned as JSON. On writing, they are validated against the
 - The unit must be given if, and only if, the schema has one; it must be convertible to the unit of the schema. Returned units are written the way astropy writes them (`kN*m` is returned as `kN m`, `kg/m3` as `kg / m3`).
 - The number of dimensions must match `shape`, and every dimension not given as `-1` must have the given size. Values are converted to the dtype of the schema (floats written to an `i` attribute are truncated).
 - For quantities, only `value` and `unit` are stored: other keys (e.g. `ClassName`, `DataID`, `Time` of a MuPIF property) are dropped. Keys listed in `implicit` may be given, but must have the value of the schema; they are not stored and are added on reading.
-- A value written as a bare list (without `{"value": ...}`) is rejected; use the dictionary form.
 
 Every entity carries `meta`, a dictionary of metadata. Entities read through the API have `meta.id` (their ID), `meta.type` and, when reached through a link, `meta.parent` (the ID of the entity linking to them). Further keys are set by users and by the scheduler: `execution` (the execution which created the entity), `epoch`, `orphaned`, `replacedByEpoch` (see *Workflows mapped to the EDM* below), `upstream` (the original of a clone), and any others, e.g. `tags`.
 
@@ -328,7 +327,6 @@ Found by reading the code; the EDM has no automated tests against the authentica
 - **Filters** are evaluated on the entity at the end of the path (the entity returned, or the one holding the returned attribute), whatever subscript they are written on. A filter on an earlier subscript, e.g. `csState[:|eps_axial["value"]<800].rveStates[:]`, sees the wrong entity and fails. Put filters on the last subscript.
 - **Relative paths with an index** (`"..materials[1]"`) are not resolved when creating entities (an exception). `GET` with `tracking=true`, and thus `clone`, produce such paths when an entity linked several times is first met as an item of a list of links; cloning such a structure fails. Relative paths also go one level less high in `POST` than they do in the output of `tracking`, which breaks the clone of entities shared below the top level.
 - **Large entities** (stored in GridFS) are read correctly, but `PATCH` on them is silently lost and `find` does not see their attributes.
-- **Values as bare lists** (without `{"value": ...}`) are rejected with an internal error.
 - **Permissions**: every authenticated user can read and write every EDM database.
 - **Errors** are reported as HTTP 500, without the reason in the response.
 - **Workflows**: `createNew` creates an empty entity, whatever the dictionary contains; output roots with `createFrom` and `EDMList: true` fail when they are created; `GET /api/edm_execution/{uid}/{entity}/{iotype}` swaps `input` and `output`.

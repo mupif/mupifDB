@@ -2895,11 +2895,19 @@ def _validated_quantity(itemName: str, item: ItemSchema, data):
     Gets sequence (value only) or dict as {'value':..} or {'value':..,'unit':..};
     passes that to _validated_quantity_2, which will do the proper data check and conversions;
     returns validated quantity as either np.array or astropy.units.Quantity
+
+    :param str itemName: name of the attribute, for error messages
+    :param ItemSchema item: schema of the attribute
+    :param data: the value: a number or a (nested) list of numbers without unit, or a dictionary
+        ``{"value": ...}`` or ``{"value": ..., "unit": ...}``
+    :raises ValueError: if *data* does not fit the schema (or a dictionary has no ``value``)
     '''
-    if isinstance(data,Sequence): return _validated_quantity_2(item,data)
+    # a bare (nested) list of numbers; strings are sequences too, but not numbers
+    if isinstance(data,Sequence) and not isinstance(data,str): return _validated_quantity_2(itemName,item,value=data,unit=None)
     elif isinstance(data,dict):
         # if extras:=(data.keys()-{'value','unit'}):
         #     raise ValueError(f'Quantity has extra keywords: {", ".join(extras)} (only value, unit allowed).')
+        if 'value' not in data: raise ValueError(f'{itemName}: a quantity must be given as {{"value": ...}} or {{"value": ..., "unit": ...}} (keys given: {", ".join(data.keys())}).')
         return _validated_quantity_2(itemName, item,data['value'],data.get('unit',None))
     else: return _validated_quantity_2(itemName, item,value=data,unit=None)
 
