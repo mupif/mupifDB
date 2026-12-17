@@ -125,6 +125,7 @@ All endpoints are under `/api/EDM/` and need an authenticated user, like the res
 | `POST {db}/schema?force=` | set the schema (creates the database); administrators only |
 | `GET {db}/schema` | the schema |
 | `GET {db}/schema/graphviz` | the schema as a Graphviz (DOT) digraph |
+| `GET /api/EDM/` | the EDM databases (with a schema; not MuPIF DB's own nor MongoDB's system databases) |
 | `GET {db}` | the entity types |
 | `GET {db}/{type}?page=&pageSize=` | the entities of a type, paginated, with their metadata and the executions which created them |
 | `PUT {db}/{type}/find` | IDs of the entities matching a MongoDB query (without server-side JavaScript: `$where`, `$function`, `$accumulator`) |

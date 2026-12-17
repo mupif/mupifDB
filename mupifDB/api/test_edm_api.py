@@ -338,3 +338,15 @@ def test_schema_graphviz(api):
         assert field in dot
     assert all(f'"{k}" [label="<_head> {k}|' in dot for k in SCHEMA)
     assert '<meta>' not in dot and dot.startswith('digraph g {') and dot.rstrip().endswith('}')
+
+
+def test_list_databases(api, mongo):
+    """GET /api/EDM/ lists the databases with an EDM schema, not MuPIF DB's own nor databases without a schema."""
+    client, main, users = api
+    mongo['edmtest-noschema']['T'].insert_one({'x': 1})
+    r = client.get('/api/EDM/')
+    assert r.status_code == 200, r.text
+    names = r.json()
+    assert DB in names and names == sorted(names)
+    assert main.db.name not in names and 'admin' not in names and 'edmtest-noschema' not in names
+    mongo.drop_database('edmtest-noschema')

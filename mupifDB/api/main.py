@@ -3738,6 +3738,18 @@ def dms_api_path_get(db:str,type:str,id:str,path: Optional[str]=None, max_level:
     return (ret[0] if RR.isPlain else ret)
 
 
+@api_router.get('/EDM/', tags=["EDM"])
+@_edm_http_errors
+def dms_api_db_list(current_user: User_Model = Depends(get_current_authenticated_user)) -> List[str]:
+    """
+    The EDM databases: the MongoDB databases with an EDM schema (a ``schema`` collection), except the database of
+    MuPIF DB itself and the system databases, sorted by name. Used by tools choosing a database (e.g. the EDM
+    editor).
+    """
+    return sorted(name for name in client.list_database_names()
+        if name not in _EDM_RESERVED_DBS and 'schema' in client[name].list_collection_names())
+
+
 @api_router.get('/EDM/{db}', tags=["EDM"])
 @_edm_http_errors
 def dms_api_type_list(db: str, current_user: User_Model = Depends(get_current_authenticated_user)):
