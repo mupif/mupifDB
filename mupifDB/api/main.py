@@ -1652,18 +1652,29 @@ def get_execution_outputs_with_edm(uid: str, current_user: User_Model = Depends(
 
 @api_router.get("/executions/{uid}/livelog/{num}", tags=["Executions"])
 def get_execution_livelog(uid: str, num: int, current_user: User_Model = Depends(get_current_authenticated_user)) -> List[str]:
+    """
+    Return the last log lines of a running execution, read from its logger (``loggerURI``, a
+    :class:`mupif.pyrolog.PyroLogReceiver`).
+
+    The logger answers with dictionaries of plain values (:func:`mupif.pyrolog.recordToDict`), which are rebuilt into
+    records and formatted here; they are never unpickled, as whatever listens at ``loggerURI`` need not be trusted.
+
+    :param uid: execution ID
+    :param num: number of lines
+    :return: formatted log lines, oldest first; empty if the execution has no logger
+    :raises ValueError: the logger's answer is not a list of such dictionaries (e.g. a pickle, as sent by mupif
+        before 2.4)
+    """
     ex = get_execution(uid, current_user=current_user).entity
     if ex.loggerURI is not None:
         import Pyro5.api
-        import serpent
-        import pickle
         fmt=logging.Formatter(fmt='%(asctime)s %(levelname)s %(filename)s:%(lineno)s %(message)s')
         proxy=Pyro5.api.Proxy(ex.loggerURI)
         proxy._pyroTimeout=5
         ll=proxy.tail(num,raw=True)
-        if isinstance(ll,dict): ll=serpent.tobytes(ll)
-        ll=pickle.loads(ll)                                  # type: ignore
-        return [fmt.format(rec) for rec in ll]
+        if not isinstance(ll, list):
+            raise ValueError(f'Logger of execution {uid} sent {type(ll).__name__}, not a list of log records (pickled records, sent by mupif before 2.4, are refused).')
+        return [fmt.format(mp.pyrolog.recordFromDict(d)) for d in ll]
     # perhaps raise exception instead?
     return []
 
