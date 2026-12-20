@@ -159,3 +159,39 @@ def test_publish_apptainer_package(api):
     assert r.json()['Runtime'] == {'Type': 'apptainer', 'Environment': 'default', 'Image': f'docker://ghcr.io/x/m@sha256:{h}', 'ImageDigest': '', 'Gpu': True, 'Python': 'python3'}
     assert client.get('/api/models/in-container/versions/latest').json()['Runtime']['Gpu'] is True
     assert publish(client, withRuntime('by-tag', 'Type = "apptainer"\nImage = "docker://ghcr.io/x/m:latest"')).status_code == 400
+
+
+WORKFLOW = '''
+import mupif as mp
+class EdmWorkflow(mp.Workflow):
+    def __init__(self, metadata=None):
+        MD = {{'Name': 'w', 'ID': '{wid}', 'Description': 'd', 'Inputs': [], 'Models': [],
+              'Outputs': [{{'Name': 'o', 'Type': 'mupif.Property', 'Type_ID': 'mupif.DataID.PID_Length', 'Units': 'm',
+                           'ValueType': 'Scalar', 'EDMPath': '{path}'}}],
+              'EDMMapping': [{{'Name': 'BS_in', 'EDMEntity': 'BeamState', 'DBName': 'edm'}},
+                             {{'Name': 'BS_out', 'EDMEntity': 'BeamState', 'DBName': 'edm', 'createFrom': 'BS_in'}}]}}
+        super().__init__(metadata=MD)
+        self.updateMetadata(metadata)
+'''
+
+
+def test_workflow_with_broken_edm_mapping_refused(api):
+    '''
+    A workflow whose mapping to the twin breaks a rule (here: an EDMPath root not in EDMMapping) is refused when it is
+    uploaded, with the rule in the message. It used to be registered, and failed when executed: for an output, after
+    the workflow had run, losing its results.
+    '''
+    import mupif
+    if not hasattr(mupif.meta, 'UNMAPPED_TYPES'):
+        pytest.skip('mupif without the rules of the mapping to the twin (mupif.meta.WorkflowMeta._edmMapping_rules)')
+    client, main, users = api
+    def upload(wid, path):
+        # a module name of its own for each upload: the API imports the uploaded file
+        return client.post('/api/usecases/uc/workflows', files={'workflow_file': (f'{wid}.py', WORKFLOW.format(wid=wid, path=path), 'text/x-python')})
+    r = upload('edmbroken', 'BS_ot.x')
+    assert r.status_code == 400, r.text
+    assert 'root "BS_ot" is not in EDMMapping' in r.json()['detail']
+    assert main.db.Workflows.find_one({'wid': 'edmbroken'}) is None
+    r = upload('edmvalid', 'BS_out.x')
+    assert r.status_code == 200, r.text
+    assert main.db.Workflows.find_one({'wid': 'edmvalid'})['EDMMapping'][1]['createFrom'] == 'BS_in'
