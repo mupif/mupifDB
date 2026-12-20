@@ -20,13 +20,17 @@ Bool_FalseFromNone=Annotated[bool, BeforeValidator(lambda x: False if x is None 
 ExecutionStatus_Literal=Literal['Created','Pending','Scheduled','Running','Finished','Failed']
 
 class StrictBase(pydantic.BaseModel):
-    model_config=pydantic.ConfigDict(extra='forbid')
     """
+    Base of the database models: unknown keys are refused, fields are accepted by name or by alias.
+
     The extra functions override pydantic defaults https://github.com/pydantic/pydantic/issues/10141
     so that aliased fields are always (de)serialized as the alias name, but exposed as the orignal name in python
     (e.g. _id and dbID)
+
+    (``extra='forbid'`` and ``populate_by_name`` used to be set by two assignments of ``model_config``; the second
+    replaced the first, so every model accepted, and silently kept, any key.)
     """
-    model_config = pydantic.ConfigDict(populate_by_name=True)
+    model_config = pydantic.ConfigDict(extra='forbid', populate_by_name=True)
 
     def model_dump(self, **kwargs: Any) -> dict[str, Any]:
         kwargs.setdefault("by_alias", True)
@@ -35,6 +39,18 @@ class StrictBase(pydantic.BaseModel):
     def model_dump_json(self, **kwargs: Any) -> str:
         kwargs.setdefault("by_alias", True)
         return super().model_dump_json(**kwargs)
+
+class MupifMetadata_Base(StrictBase):
+    """
+    Base of the models mirroring parts of mupif's metadata (``mupif.meta``): unknown keys are kept and stored.
+
+    mupif's metadata classes accept any extra key (``BaseMeta`` has ``extra='allow'``), and mupif adds keys over time;
+    a workflow carrying them must still be accepted, and stored completely. The keys mupifDB reads are declared and
+    validated. (The ``EDMMapping`` entries are not of this kind: their keys are a closed set, and a misspelt key
+    changes what the execution does; see :class:`EDMMapping_Model`.)
+    """
+    model_config = pydantic.ConfigDict(extra='allow', populate_by_name=True)
+
 
 class DbRef_Model(StrictBase):
     where: str
@@ -67,10 +83,18 @@ class ObjectWithParent_Mixin(abc.ABC):
 
 
 class GridFSFile_Model(MongoObjBase_Model,ObjectWithParent_Mixin):
+    '''A file in GridFS (collection ``fs.files``), with the fields of the GridFS specification.'''
     length: int
     chunkSize: int
     uploadDate: datetime.datetime
     metadata: Dict[str,Any]={}
+    filename: Optional[str]=None
+    #: deprecated by the GridFS specification (put it in metadata), written by older clients
+    contentType: Optional[str]=None
+    #: deprecated by the GridFS specification, written by older clients
+    aliases: Optional[List[str]]=None
+    #: deprecated by the GridFS specification, written by older clients (pymongo < 4)
+    md5: Optional[str]=None
     # enable to make parent mandatory when validating the model
     if 0:
         @pydantic.field_validator('metadata')
@@ -148,7 +172,7 @@ class EDMMapping_Model(StrictBase):
         'Whether the root is created by the execution (``createFrom`` or ``createNew``), i.e. an output root.'
         return self.createFrom is not None or self.createNew is not None
 
-class InputOutputBase_Model(StrictBase):
+class InputOutputBase_Model(MupifMetadata_Base):
     Name: str
     Description: Optional[str]=None
     Type: str
@@ -195,13 +219,16 @@ class WorkflowExecutionCreate_Model(StrictBase):
 
 
 class Workflow_Model(MongoObj_Model):
-    class Model_Model(StrictBase):
+    class Model_Model(MupifMetadata_Base):
         '''
-        A model of the workflow (from its metadata ``Models``). A remote model runs on a model server
+        A model of the workflow (from its metadata ``Models``; other keys of mupif's metadata are kept). A remote model runs on a model server
         which carries the tag ``Jobmanager`` (any instance of that model server) or, if given,
         ``ModelID:<ModelID>`` (any model server of that model); see mupif.modelplacement.
         '''
         Name: str
+        #: (local model) module and class of the model (mupif.meta.ModelInWorkflowMeta)
+        Module: str=''
+        Class: str=''
         Jobmanager: str=''
         ModelID: Optional[str]=None
         #: version of the model package an execution server runs (with ModelID); None: the latest one
@@ -310,6 +337,8 @@ class WorkflowExecution_Model(MongoObj_Model):
     Status: ExecutionStatus_Literal='Created'
     CreatedDate: datetime.datetime
     SubmittedDate: datetime.datetime|None_FromEmptyStr=None # XXX: deema: '' allowed (instead of None)
+    #: when a scheduler claimed the execution (Scheduled); see mupifDB.api.leases.claim
+    ScheduledDate: datetime.datetime|None_FromEmptyStr=None
     StartDate: datetime.datetime|None_FromEmptyStr=None     # XXX: deema: '' allowed (instead of None)
     EndDate: datetime.datetime|None_FromEmptyStr=None       # XXX: deema: '' allowed (instead of None)
     ExecutionLog: Optional[str]=None
