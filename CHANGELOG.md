@@ -8,6 +8,7 @@ Merge before mupif's branch of the same name; it works with older mupif versions
 - **Inputs from the twin arrive in the declared unit**: a value of 2500 mm read by an input in `m` reaches the workflow as 2.5 m; a unit of another dimension fails the execution before the workflow starts. Inputs without `Units` keep the unit of the schema.
 - **Timeout**: a workflow declaring only `Execution.Timeout` (as mupif's schema documented) gets that timeout; `Timeout` wins.
 - A workflow whose mapping to the twin breaks a rule is refused at upload (with mupif's branch, which validates the rules).
+- Model packages with members in `.pixi`, `.apptainer`, caches or version control directories are refused at publishing: execution servers ran a published `.apptainer/image.sif` instead of the verified image.
 - Live log records are rebuilt from dictionaries, never unpickled.
 
 ## Unreleased: workflow scheduler refactoring
