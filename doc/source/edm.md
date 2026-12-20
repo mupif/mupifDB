@@ -321,7 +321,7 @@ The MuPIF types and how they are stored (the dtype of the attribute in the schem
 
 | Input/output type | Input: read from the attribute | Output: written to the attribute | dtype |
 |---|---|---|---|
-| `mupif.Property`, `ValueType` `Scalar`, `Vector`, `Tensor` | a constant property with the value and unit of the attribute (the unit of the schema; it is not converted to the `Units` of the input) | `value` and `unit`, converted to the unit of the schema | `f` (with `unit` and `shape`) |
+| `mupif.Property`, `ValueType` `Scalar`, `Vector`, `Tensor` | a constant property with the value of the attribute converted to the `Units` of the input (an empty `Units`: the unit of the schema is kept); a unit of another dimension fails the execution before the workflow starts | `value` and `unit`, converted to the unit of the schema | `f` (with `unit` and `shape`) |
 | `mupif.Property`, `ValueType` `ScalarArray`, `VectorArray`, `TensorArray` | not supported | the property saved as HDF5 in the files of the EDM database; the attribute is set to `{"ClassName", "FileID", "ValueType", "DataID"}` | `object` |
 | `mupif.String` | `value` | `value` | `str` |
 | `mupif.TemporalProperty` | the whole dictionary | `{"ClassName", "DataID", "ValueType", "value", "unit", "Times"}` | `object` |
