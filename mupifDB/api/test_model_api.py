@@ -85,6 +85,19 @@ def test_publish_and_resolve(api):
     assert client.get('/api/models/nope').status_code == 404
 
 
+@pytest.mark.parametrize('member', ['.apptainer/image.sif', 'sub/.pixi/envs/default/bin/python'])
+def test_publish_refuses_excluded_directories(api, member):
+    '''
+    A package with members in the directories execution servers create themselves (.apptainer, .pixi, ...) is refused:
+    a published .apptainer/image.sif was run by execution servers instead of the verified image of the manifest. The
+    check is mupifDB's own, so execution servers of any mupif version are protected.
+    '''
+    client, main, users = api
+    r = publish(client, archive(id='excluded', version='1', extra=[(member, 'x')]))
+    assert r.status_code == 400 and 'excluded directory' in r.json()['detail'], r.text
+    assert client.get('/api/models/excluded').status_code == 404
+
+
 def test_version_immutable(api):
     client, main, users = api
     assert publish(client, archive(id='immutable', version='1')).status_code == 200

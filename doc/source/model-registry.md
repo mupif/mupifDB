@@ -23,7 +23,7 @@ The manifest fields are read from `mupif-model.toml` of the archive. **Versions 
 
 | Request | |
 |---|---|
-| `POST /models` | publish: multipart field `package`, the zip archive (`python -m mupif.modelpackage publish <dir>` makes and sends it). **Administrators only.** 400: invalid archive (no or invalid manifest, unsafe paths or links, version `latest`); 409: version published already; 413: larger than `MUPIFDB_MAX_MODEL_PACKAGE_BYTES` (default 256 MiB). |
+| `POST /models` | publish: multipart field `package`, the zip archive (`python -m mupif.modelpackage publish <dir>` makes and sends it). **Administrators only.** 400: invalid archive (no or invalid manifest, unsafe paths or links, members in directories execution servers create themselves: `.pixi`, `.apptainer`, caches, version control; version `latest`); 409: version published already; 413: larger than `MUPIFDB_MAX_MODEL_PACKAGE_BYTES` (default 256 MiB). |
 | `GET /models[?id=<ID>]` | records, sorted by ID and version (latest last) |
 | `GET /models/{ID}` | all versions of a model; 404 if none |
 | `GET /models/{ID}/versions/{Version}` | one version; `latest` for the latest one (by version order: `1.10` after `1.9`). Execution servers resolve model IDs here. |

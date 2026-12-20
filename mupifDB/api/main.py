@@ -1195,6 +1195,32 @@ def ensure_model_indexes():
         log.exception('Could not create the index of model packages')
 
 
+def _refuseExcludedMembers(data: bytes) -> None:
+    """
+    Refuse a package archive with members in the directories execution servers create themselves
+    (``mupif.modelpackage.ARCHIVE_EXCLUDE_DIRS``: ``.pixi``, ``.apptainer``, caches). A published
+    ``.apptainer/image.sif`` was run by execution servers instead of the verified image of the
+    manifest. Checked here too (mupif's ``safeExtract`` does it from mupif 2.4 on), so that the
+    registry protects execution servers of any version.
+
+    :raises mupif.modelpackage.ModelPackageError: naming the member
+    """
+    import io, zipfile
+    from pathlib import PurePosixPath
+    from mupif import modelpackage as mpk
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            infos = zf.infolist()
+    except zipfile.BadZipFile as e:
+        raise mpk.ModelPackageError(f'Not a zip archive: {e}') from e
+    for info in infos:
+        parts = PurePosixPath(info.filename.replace('\\', '/')).parts
+        dirs = parts if info.is_dir() else parts[:-1]
+        if (excluded := set(dirs) & mpk.ARCHIVE_EXCLUDE_DIRS):
+            raise mpk.ModelPackageError(f'Member {info.filename!r} is in an excluded directory ({", ".join(sorted(excluded))}): '
+                                        f'such directories are created by the execution server, never taken from the package')
+
+
 def _modelPackageRecords(modelID: str | None = None) -> List[models.ModelPackage_Model]:
     'Records of the model packages (of one model ID), sorted by ID and version (the latest last).'
     from mupif.modelpackage import versionKey
@@ -1222,6 +1248,7 @@ async def publish_model_package(
     if len(data) > MAX_MODEL_PACKAGE_BYTES:
         raise HTTPException(status_code=413, detail=f'Model package too large ({len(data)} bytes, at most {MAX_MODEL_PACKAGE_BYTES}).')
     try:
+        _refuseExcludedMembers(data)
         with tempfile.TemporaryDirectory(prefix='mupifDB_model_') as tmp:
             manifest = mpk.safeExtract(data, tmp)
     except mpk.ModelPackageError as e:
