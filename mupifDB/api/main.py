@@ -1186,6 +1186,46 @@ def insert_workflow_history(wf: models.Workflow_Model, current_user: User_Model 
 MAX_MODEL_PACKAGE_BYTES = int(os.environ.get('MUPIFDB_MAX_MODEL_PACKAGE_BYTES', str(256 * 2**20)))
 
 
+def _logDatabaseProblems(database) -> int:
+    """
+    Check the documents of *database* against the models (:mod:`mupifDB.dbcheck`) and log each problem as an error:
+    the API cannot read such documents (requests reading them answer 500, also whole list pages).
+
+    :return: the number of problems
+    """
+    from mupifDB import dbcheck
+    problems = dbcheck.checkDatabase(database)
+    for p in problems:
+        log.error(f'Database check: {p}: the API cannot read these documents; fix them (see python -m mupifDB.dbcheck)')
+    if problems:
+        log.error(f'Database check: {len(problems)} problem(s) in database {database.name}')
+    else:
+        log.info(f'Database check: all documents of database {database.name} validate')
+    return len(problems)
+
+
+@app.on_event('startup')
+def start_database_check():
+    """
+    Check the database against the models in a background thread when the API starts (unless
+    ``MUPIFDB_STARTUP_DBCHECK=0``); problems are logged, the API starts anyway (see :func:`_logDatabaseProblems`).
+
+    :return: the thread, or None if the check is turned off
+    """
+    import threading
+    if os.environ.get('MUPIFDB_STARTUP_DBCHECK', '1') == '0':
+        return None
+
+    def run():
+        try:
+            _logDatabaseProblems(db)
+        except Exception:
+            log.exception('Database check failed')
+    th = threading.Thread(target=run, daemon=True, name='dbcheck')
+    th.start()
+    return th
+
+
 @app.on_event('startup')
 def ensure_model_indexes():
     'Unique (ID, Version) of model packages (idempotent): a version, once published, is never replaced.'

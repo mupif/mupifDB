@@ -231,3 +231,29 @@ def test_workflow_timeout_from_metadata(api):
         assert r.status_code == 200, r.text
         assert main.db.Workflows.find_one({'wid': wid})['Timeout'] == expected, wid
     assert mupifDB.models.effectiveTimeout({'Timeout': None, 'Execution': None}) == 0
+
+
+def test_database_checked_at_startup(api, mongo, caplog, monkeypatch):
+    '''
+    When the API starts, the documents are checked against the models in a background thread (mupifDB.dbcheck), and
+    every problem is logged as an error: such documents cannot be read (requests reading them answer 500). The server
+    starts anyway. MUPIFDB_STARTUP_DBCHECK=0 turns the check off.
+    '''
+    import logging, datetime
+    client, main, users = api
+    db = mongo['startup_check']
+    try:
+        db.WorkflowExecutions.insert_one(dict(WorkflowID='w', WorkflowVersion=1, CreatedDate=datetime.datetime(2026, 12, 20), RequestedBy='x',
+                                              Inputs='', Outputs='', OldField=1))
+        with caplog.at_level(logging.INFO, logger='mupifDB.api.server'):
+            assert main._logDatabaseProblems(db) == 1
+        assert 'WorkflowExecutions: OldField: Extra inputs are not permitted' in caplog.text and 'cannot read' in caplog.text
+        # the startup hook runs it in a thread, unless turned off
+        calls = []
+        monkeypatch.setattr(main, '_logDatabaseProblems', lambda database: calls.append(database) or 0)
+        main.start_database_check().join(10)
+        assert calls == [main.db]
+        monkeypatch.setenv('MUPIFDB_STARTUP_DBCHECK', '0')
+        assert main.start_database_check() is None and len(calls) == 1
+    finally:
+        mongo.drop_database('startup_check')
