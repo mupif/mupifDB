@@ -33,5 +33,10 @@ def mongo():
     finally:
         client.close()
         proc.terminate()
-        proc.wait(10)
+        try:
+            proc.wait(30)
+        except subprocess.TimeoutExpired:
+            # mongod sometimes takes long to shut down; waiting 10 s only failed the last test of the session
+            proc.kill()
+            proc.wait()
         shutil.rmtree(tmp, ignore_errors=True)
