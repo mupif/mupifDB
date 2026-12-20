@@ -1037,7 +1037,8 @@ async def upload_workflow_and_dependencies(
                         description = meta.get('Description', '')
                         models_md = meta.get('Models', [])
                         EDM_Mapping = meta.get('EDMMapping', [])
-                        timeout = int(meta.get('Timeout', 0) or 0)
+                        # Timeout, or the deprecated Execution.Timeout (it used to be ignored: no limit)
+                        timeout = models.effectiveTimeout(meta)
                         executionProfiles = meta.get('ExecutionProfiles') or []
                     else:
                         log.error(f"File {workflow_file.filename} contains {len(classes)} classes (must be one). Classes: {classes}")

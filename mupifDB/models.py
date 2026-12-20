@@ -218,6 +218,20 @@ class WorkflowExecutionCreate_Model(StrictBase):
     ExecutionProfileIndex: int=Field(-1, description='Execution profile of the workflow to run the execution with (index into its ExecutionProfiles); negative: the default profile (any compatible model server, the least loaded).')
 
 
+def effectiveTimeout(meta: Dict[str,Any]) -> int:
+    '''
+    The maximum run time (seconds) declared by workflow metadata *meta* (as ``getAllMetadata()`` gives them):
+    ``Timeout`` if positive, else the deprecated ``Execution.Timeout`` (which mupif's schema used to document), else 0
+    (no limit). The same rule as ``mupif.meta.effectiveTimeout``, here so that older mupif versions are served too.
+
+    :param dict meta: the workflow metadata
+    :rtype: int
+    '''
+    top = int(meta.get('Timeout') or 0)
+    if top > 0: return top
+    return max(int((meta.get('Execution') or {}).get('Timeout') or 0), 0)
+
+
 class Workflow_Model(MongoObj_Model):
     class Model_Model(MupifMetadata_Base):
         '''

@@ -195,3 +195,26 @@ def test_workflow_with_broken_edm_mapping_refused(api):
     r = upload('edmvalid', 'BS_out.x')
     assert r.status_code == 200, r.text
     assert main.db.Workflows.find_one({'wid': 'edmvalid'})['EDMMapping'][1]['createFrom'] == 'BS_in'
+
+
+TIMEOUT_WORKFLOW = '''
+import mupif as mp
+class TimeoutWorkflow(mp.Workflow):
+    def __init__(self, metadata=None):
+        super().__init__(metadata={{'Name': 'w', 'ID': '{wid}', 'Description': 'd', 'Inputs': [], 'Outputs': [], 'Models': []}} | {meta})
+'''
+
+
+def test_workflow_timeout_from_metadata(api):
+    '''
+    The workflow record gets the timeout the workflow declares: Timeout, or the deprecated Execution.Timeout (which the
+    schema used to document) when Timeout is not set. Only Timeout used to be read, so such a workflow had no limit.
+    '''
+    import mupifDB.models
+    client, main, users = api
+    for wid, meta, expected in [('to_top', {'Timeout': 5}, 5), ('to_exec', {'Execution': {'Timeout': 7}}, 7),
+                                ('to_both', {'Timeout': 5, 'Execution': {'Timeout': 7}}, 5), ('to_none', {}, 0)]:
+        r = client.post('/api/usecases/uc/workflows', files={'workflow_file': (f'{wid}.py', TIMEOUT_WORKFLOW.format(wid=wid, meta=meta), 'text/x-python')})
+        assert r.status_code == 200, r.text
+        assert main.db.Workflows.find_one({'wid': wid})['Timeout'] == expected, wid
+    assert mupifDB.models.effectiveTimeout({'Timeout': None, 'Execution': None}) == 0
