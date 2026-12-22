@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased: fixes of the review of 12/2026 (branch `fix/review-findings`)
+
+Merge before mupif's branch of the same name; it works with older mupif versions too.
+
+- **Strict models are strict.** `StrictBase` refuses unknown keys (a second `model_config` assignment had dropped `extra='forbid'`, so every model accepted any key): a misspelt EDMMapping key (`createfrom`) no longer turns an output root into an input root. The models mirroring mupif's metadata (IO items, models of a workflow) keep and store keys mupif adds. **Before deploying**, run `python -m mupifDB.dbcheck <mongodb URI> <database>` on a copy of the database: it lists documents with keys the models do not declare (they could not be read any more: requests reading them answer 500). The API also runs this check when it starts, in the background, and logs every problem as an error; it starts anyway (`MUPIFDB_STARTUP_DBCHECK=0` turns the check off).
+- **Inputs from the twin arrive in the declared unit**: a value of 2500 mm read by an input in `m` reaches the workflow as 2.5 m; a unit of another dimension fails the execution before the workflow starts. Inputs without `Units` keep the unit of the schema.
+- **Timeout**: a workflow declaring only `Execution.Timeout` (as mupif's schema documented) gets that timeout; `Timeout` wins.
+- A workflow whose mapping to the twin breaks a rule is refused at upload (with mupif's branch, which validates the rules).
+- Model packages with members in `.pixi`, `.apptainer`, caches or version control directories are refused at publishing: execution servers ran a published `.apptainer/image.sif` instead of the verified image.
+- Live log records are rebuilt from dictionaries, never unpickled.
+
 ## Unreleased: workflow scheduler refactoring
 
 ### Phase 5: several schedulers

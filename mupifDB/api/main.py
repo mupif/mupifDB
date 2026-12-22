@@ -1037,7 +1037,8 @@ async def upload_workflow_and_dependencies(
                         description = meta.get('Description', '')
                         models_md = meta.get('Models', [])
                         EDM_Mapping = meta.get('EDMMapping', [])
-                        timeout = int(meta.get('Timeout', 0) or 0)
+                        # Timeout, or the deprecated Execution.Timeout (it used to be ignored: no limit)
+                        timeout = models.effectiveTimeout(meta)
                         executionProfiles = meta.get('ExecutionProfiles') or []
                     else:
                         log.error(f"File {workflow_file.filename} contains {len(classes)} classes (must be one). Classes: {classes}")
@@ -1185,6 +1186,46 @@ def insert_workflow_history(wf: models.Workflow_Model, current_user: User_Model 
 MAX_MODEL_PACKAGE_BYTES = int(os.environ.get('MUPIFDB_MAX_MODEL_PACKAGE_BYTES', str(256 * 2**20)))
 
 
+def _logDatabaseProblems(database) -> int:
+    """
+    Check the documents of *database* against the models (:mod:`mupifDB.dbcheck`) and log each problem as an error:
+    the API cannot read such documents (requests reading them answer 500, also whole list pages).
+
+    :return: the number of problems
+    """
+    from mupifDB import dbcheck
+    problems = dbcheck.checkDatabase(database)
+    for p in problems:
+        log.error(f'Database check: {p}: the API cannot read these documents; fix them (see python -m mupifDB.dbcheck)')
+    if problems:
+        log.error(f'Database check: {len(problems)} problem(s) in database {database.name}')
+    else:
+        log.info(f'Database check: all documents of database {database.name} validate')
+    return len(problems)
+
+
+@app.on_event('startup')
+def start_database_check():
+    """
+    Check the database against the models in a background thread when the API starts (unless
+    ``MUPIFDB_STARTUP_DBCHECK=0``); problems are logged, the API starts anyway (see :func:`_logDatabaseProblems`).
+
+    :return: the thread, or None if the check is turned off
+    """
+    import threading
+    if os.environ.get('MUPIFDB_STARTUP_DBCHECK', '1') == '0':
+        return None
+
+    def run():
+        try:
+            _logDatabaseProblems(db)
+        except Exception:
+            log.exception('Database check failed')
+    th = threading.Thread(target=run, daemon=True, name='dbcheck')
+    th.start()
+    return th
+
+
 @app.on_event('startup')
 def ensure_model_indexes():
     'Unique (ID, Version) of model packages (idempotent): a version, once published, is never replaced.'
@@ -1192,6 +1233,32 @@ def ensure_model_indexes():
         db.Models.create_index([('ID', ASCENDING), ('Version', ASCENDING)], unique=True, name='ID_Version')
     except Exception:
         log.exception('Could not create the index of model packages')
+
+
+def _refuseExcludedMembers(data: bytes) -> None:
+    """
+    Refuse a package archive with members in the directories execution servers create themselves
+    (``mupif.modelpackage.ARCHIVE_EXCLUDE_DIRS``: ``.pixi``, ``.apptainer``, caches). A published
+    ``.apptainer/image.sif`` was run by execution servers instead of the verified image of the
+    manifest. Checked here too (mupif's ``safeExtract`` does it from mupif 2.4 on), so that the
+    registry protects execution servers of any version.
+
+    :raises mupif.modelpackage.ModelPackageError: naming the member
+    """
+    import io, zipfile
+    from pathlib import PurePosixPath
+    from mupif import modelpackage as mpk
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            infos = zf.infolist()
+    except zipfile.BadZipFile as e:
+        raise mpk.ModelPackageError(f'Not a zip archive: {e}') from e
+    for info in infos:
+        parts = PurePosixPath(info.filename.replace('\\', '/')).parts
+        dirs = parts if info.is_dir() else parts[:-1]
+        if (excluded := set(dirs) & mpk.ARCHIVE_EXCLUDE_DIRS):
+            raise mpk.ModelPackageError(f'Member {info.filename!r} is in an excluded directory ({", ".join(sorted(excluded))}): '
+                                        f'such directories are created by the execution server, never taken from the package')
 
 
 def _modelPackageRecords(modelID: str | None = None) -> List[models.ModelPackage_Model]:
@@ -1221,6 +1288,7 @@ async def publish_model_package(
     if len(data) > MAX_MODEL_PACKAGE_BYTES:
         raise HTTPException(status_code=413, detail=f'Model package too large ({len(data)} bytes, at most {MAX_MODEL_PACKAGE_BYTES}).')
     try:
+        _refuseExcludedMembers(data)
         with tempfile.TemporaryDirectory(prefix='mupifDB_model_') as tmp:
             manifest = mpk.safeExtract(data, tmp)
     except mpk.ModelPackageError as e:
@@ -1652,18 +1720,29 @@ def get_execution_outputs_with_edm(uid: str, current_user: User_Model = Depends(
 
 @api_router.get("/executions/{uid}/livelog/{num}", tags=["Executions"])
 def get_execution_livelog(uid: str, num: int, current_user: User_Model = Depends(get_current_authenticated_user)) -> List[str]:
+    """
+    Return the last log lines of a running execution, read from its logger (``loggerURI``, a
+    :class:`mupif.pyrolog.PyroLogReceiver`).
+
+    The logger answers with dictionaries of plain values (:func:`mupif.pyrolog.recordToDict`), which are rebuilt into
+    records and formatted here; they are never unpickled, as whatever listens at ``loggerURI`` need not be trusted.
+
+    :param uid: execution ID
+    :param num: number of lines
+    :return: formatted log lines, oldest first; empty if the execution has no logger
+    :raises ValueError: the logger's answer is not a list of such dictionaries (e.g. a pickle, as sent by mupif
+        before 2.4)
+    """
     ex = get_execution(uid, current_user=current_user).entity
     if ex.loggerURI is not None:
         import Pyro5.api
-        import serpent
-        import pickle
         fmt=logging.Formatter(fmt='%(asctime)s %(levelname)s %(filename)s:%(lineno)s %(message)s')
         proxy=Pyro5.api.Proxy(ex.loggerURI)
         proxy._pyroTimeout=5
         ll=proxy.tail(num,raw=True)
-        if isinstance(ll,dict): ll=serpent.tobytes(ll)
-        ll=pickle.loads(ll)                                  # type: ignore
-        return [fmt.format(rec) for rec in ll]
+        if not isinstance(ll, list):
+            raise ValueError(f'Logger of execution {uid} sent {type(ll).__name__}, not a list of log records (pickled records, sent by mupif before 2.4, are refused).')
+        return [fmt.format(mp.pyrolog.recordFromDict(d)) for d in ll]
     # perhaps raise exception instead?
     return []
 
