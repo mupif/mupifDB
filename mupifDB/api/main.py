@@ -96,6 +96,8 @@ EDM_VISUALIZER_INDEX_PATH = os.path.join(EDM_VISUALIZER_PATH, "index.html")
 #: directory of the Explorer (``Explorer/`` of the DTExplorer repository), served under ``/dt_explorer/``
 DT_EXPLORER_PATH = os.environ.get('DT_EXPLORER_PATH', '/var/lib/mupif/DTExplorer/Explorer')
 
+MUPIF_WEB_UI_PATH = os.environ.get('MUPIF_WEB_UI_PATH', f'{this_dir}/../../../mupifWeb')
+
 # --- MongoDB Connection ---
 client = MongoClient("mongodb://localhost:"+os.environ.get('MUPIFDB_MONGODB_PORT','27017'))
 db = client.MuPIF
@@ -1350,7 +1352,8 @@ def get_execution_base(uid: str, current_user: User_Model = Depends(get_current_
 
 def get_execution_with_inputs(uid: str, current_user: User_Model = Depends(get_current_authenticated_user)) -> models.ExecutionEntityResponse:
     res = db.WorkflowExecutions.find_one({"_id": bson.objectid.ObjectId(uid)})
-    if res is None: raise NotFoundError(f'Database reports no execution with uid={uid}.')
+    if res is None:
+        raise NotFoundError(f'Database reports no execution with uid={uid}.')
     inputsId = res.get('Inputs', None)
     outputsId = res.get('Outputs', None)
     if inputsId is not None:
@@ -1372,7 +1375,8 @@ def get_execution_with_inputs(uid: str, current_user: User_Model = Depends(get_c
 @api_router.get("/executions/{uid}", tags=["Executions"], response_model=models.ExecutionEntityResponse)
 def get_execution(uid: str, current_user: User_Model = Depends(get_current_authenticated_user)) -> models.ExecutionEntityResponse:
     res = db.WorkflowExecutions.find_one({"_id": bson.objectid.ObjectId(uid)})
-    if res is None: raise NotFoundError(f'Database reports no execution with uid={uid}.')
+    if res is None:
+        raise NotFoundError(f'Database reports no execution with uid={uid}.')
     inputsId = res.get('Inputs', None)
     outputsId = res.get('Outputs', None)
     if res.get('workflow', None) is None:
@@ -1788,7 +1792,6 @@ def checkInput(execution, name, obj_id, object_type, data_id, edm_path=None, edm
                     path=object_path,
                     # current_user=current_user
                 )
-
                 if edm_data is not None:
                     if object_type == 'mupif.Property':
                         if edm_data.get('value', None) is not None:
@@ -2216,7 +2219,8 @@ def get_schedulers(current_user: User_Model = Depends(get_current_authenticated_
 @api_router.get("/iodata/{uid}", tags=["IOData"])
 def get_execution_iodata(uid: str, current_user: User_Model = Depends(get_current_authenticated_user)) -> models.IODataRecord_Model:
     res = db.IOData.find_one({'_id': bson.objectid.ObjectId(uid)})
-    if res is None: raise NotFoundError(f'Database reports no IOData with uid={uid}.')
+    if res is None:
+        raise NotFoundError(f'Database reports no IOData with uid={uid}.')
     return perms.ensure(models.IODataRecord_Model.model_validate(res))
 
 # TODO: pass and store parent data as well
@@ -2580,7 +2584,7 @@ def ui_redirect():
 @base_router.get("/UI", response_class=HTMLResponse, tags=["User Interface"], include_in_schema=False)
 def ui():
     # f = open('../UI/index.html', 'r')
-    f = open('../../../mupifWeb/index.html', 'r')
+    f = open(f'{MUPIF_WEB_UI_PATH}/index.html', 'r')
     content = f.read()
     f.close()
     return HTMLResponse(content=content, status_code=200)
@@ -2607,7 +2611,7 @@ def get_ui_file(file_path: str):
     if '..' in file_path or file_path.startswith('/'):
         return Response(status_code=403)
 
-    full_path = os.path.join('../../../mupifWeb', file_path)
+    full_path = os.path.join(MUPIF_WEB_UI_PATH, file_path)
     file_name = os.path.basename(file_path)
     if file_name not in ALLOWED_FILES:
         return ui()
