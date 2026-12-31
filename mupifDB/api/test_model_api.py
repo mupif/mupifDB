@@ -85,6 +85,19 @@ def test_publish_and_resolve(api):
     assert client.get('/api/models/nope').status_code == 404
 
 
+@pytest.mark.parametrize('member', ['.apptainer/image.sif', 'sub/.pixi/envs/default/bin/python'])
+def test_publish_refuses_excluded_directories(api, member):
+    '''
+    A package with members in the directories execution servers create themselves (.apptainer, .pixi, ...) is refused:
+    a published .apptainer/image.sif was run by execution servers instead of the verified image of the manifest. The
+    check is mupifDB's own, so execution servers of any mupif version are protected.
+    '''
+    client, main, users = api
+    r = publish(client, archive(id='excluded', version='1', extra=[(member, 'x')]))
+    assert r.status_code == 400 and 'excluded directory' in r.json()['detail'], r.text
+    assert client.get('/api/models/excluded').status_code == 404
+
+
 def test_version_immutable(api):
     client, main, users = api
     assert publish(client, archive(id='immutable', version='1')).status_code == 200
@@ -159,3 +172,88 @@ def test_publish_apptainer_package(api):
     assert r.json()['Runtime'] == {'Type': 'apptainer', 'Environment': 'default', 'Image': f'docker://ghcr.io/x/m@sha256:{h}', 'ImageDigest': '', 'Gpu': True, 'Python': 'python3'}
     assert client.get('/api/models/in-container/versions/latest').json()['Runtime']['Gpu'] is True
     assert publish(client, withRuntime('by-tag', 'Type = "apptainer"\nImage = "docker://ghcr.io/x/m:latest"')).status_code == 400
+
+
+WORKFLOW = '''
+import mupif as mp
+class EdmWorkflow(mp.Workflow):
+    def __init__(self, metadata=None):
+        MD = {{'Name': 'w', 'ID': '{wid}', 'Description': 'd', 'Inputs': [], 'Models': [],
+              'Outputs': [{{'Name': 'o', 'Type': 'mupif.Property', 'Type_ID': 'mupif.DataID.PID_Length', 'Units': 'm',
+                           'ValueType': 'Scalar', 'EDMPath': '{path}'}}],
+              'EDMMapping': [{{'Name': 'BS_in', 'EDMEntity': 'BeamState', 'DBName': 'edm'}},
+                             {{'Name': 'BS_out', 'EDMEntity': 'BeamState', 'DBName': 'edm', 'createFrom': 'BS_in'}}]}}
+        super().__init__(metadata=MD)
+        self.updateMetadata(metadata)
+'''
+
+
+def test_workflow_with_broken_edm_mapping_refused(api):
+    '''
+    A workflow whose mapping to the twin breaks a rule (here: an EDMPath root not in EDMMapping) is refused when it is
+    uploaded, with the rule in the message. It used to be registered, and failed when executed: for an output, after
+    the workflow had run, losing its results.
+    '''
+    import mupif
+    if not hasattr(mupif.meta, 'UNMAPPED_TYPES'):
+        pytest.skip('mupif without the rules of the mapping to the twin (mupif.meta.WorkflowMeta._edmMapping_rules)')
+    client, main, users = api
+    def upload(wid, path):
+        # a module name of its own for each upload: the API imports the uploaded file
+        return client.post('/api/usecases/uc/workflows', files={'workflow_file': (f'{wid}.py', WORKFLOW.format(wid=wid, path=path), 'text/x-python')})
+    r = upload('edmbroken', 'BS_ot.x')
+    assert r.status_code == 400, r.text
+    assert 'root "BS_ot" is not in EDMMapping' in r.json()['detail']
+    assert main.db.Workflows.find_one({'wid': 'edmbroken'}) is None
+    r = upload('edmvalid', 'BS_out.x')
+    assert r.status_code == 200, r.text
+    assert main.db.Workflows.find_one({'wid': 'edmvalid'})['EDMMapping'][1]['createFrom'] == 'BS_in'
+
+
+TIMEOUT_WORKFLOW = '''
+import mupif as mp
+class TimeoutWorkflow(mp.Workflow):
+    def __init__(self, metadata=None):
+        super().__init__(metadata={{'Name': 'w', 'ID': '{wid}', 'Description': 'd', 'Inputs': [], 'Outputs': [], 'Models': []}} | {meta})
+'''
+
+
+def test_workflow_timeout_from_metadata(api):
+    '''
+    The workflow record gets the timeout the workflow declares: Timeout, or the deprecated Execution.Timeout (which the
+    schema used to document) when Timeout is not set. Only Timeout used to be read, so such a workflow had no limit.
+    '''
+    import mupifDB.models
+    client, main, users = api
+    for wid, meta, expected in [('to_top', {'Timeout': 5}, 5), ('to_exec', {'Execution': {'Timeout': 7}}, 7),
+                                ('to_both', {'Timeout': 5, 'Execution': {'Timeout': 7}}, 5), ('to_none', {}, 0)]:
+        r = client.post('/api/usecases/uc/workflows', files={'workflow_file': (f'{wid}.py', TIMEOUT_WORKFLOW.format(wid=wid, meta=meta), 'text/x-python')})
+        assert r.status_code == 200, r.text
+        assert main.db.Workflows.find_one({'wid': wid})['Timeout'] == expected, wid
+    assert mupifDB.models.effectiveTimeout({'Timeout': None, 'Execution': None}) == 0
+
+
+def test_database_checked_at_startup(api, mongo, caplog, monkeypatch):
+    '''
+    When the API starts, the documents are checked against the models in a background thread (mupifDB.dbcheck), and
+    every problem is logged as an error: such documents cannot be read (requests reading them answer 500). The server
+    starts anyway. MUPIFDB_STARTUP_DBCHECK=0 turns the check off.
+    '''
+    import logging, datetime
+    client, main, users = api
+    db = mongo['startup_check']
+    try:
+        db.WorkflowExecutions.insert_one(dict(WorkflowID='w', WorkflowVersion=1, CreatedDate=datetime.datetime(2026, 12, 20), RequestedBy='x',
+                                              Inputs='', Outputs='', OldField=1))
+        with caplog.at_level(logging.INFO, logger='mupifDB.api.server'):
+            assert main._logDatabaseProblems(db) == 1
+        assert 'WorkflowExecutions: OldField: Extra inputs are not permitted' in caplog.text and 'cannot read' in caplog.text
+        # the startup hook runs it in a thread, unless turned off
+        calls = []
+        monkeypatch.setattr(main, '_logDatabaseProblems', lambda database: calls.append(database) or 0)
+        main.start_database_check().join(10)
+        assert calls == [main.db]
+        monkeypatch.setenv('MUPIFDB_STARTUP_DBCHECK', '0')
+        assert main.start_database_check() is None and len(calls) == 1
+    finally:
+        mongo.drop_database('startup_check')

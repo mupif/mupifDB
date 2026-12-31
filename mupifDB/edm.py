@@ -13,21 +13,24 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__))+"/.")
 import mupif
 
 
-def getEDMPropertyInstance(edm_data, data_id, value_type) -> mupif.ConstantProperty:
+def getEDMPropertyInstance(edm_data, data_id, value_type, unit=None) -> mupif.ConstantProperty:
     """
-    Make a property from an EDM quantity.
+    Make a property from an EDM quantity, in the unit *unit* (the ``Units`` of the workflow input).
 
-    The value keeps the unit it has in the EDM (the unit of the schema); it is not converted to
-    the ``Units`` of the workflow input.
+    The EDM stores values in the unit of its schema (e.g. mm); a model declaring its input in m
+    used to receive 2500 mm. Without *unit*, the unit of the schema is kept.
 
     :param dict edm_data: ``{"value": ..., "unit": ...}``
     :param str data_id: name of the :obj:`mupif.DataID` of the property (e.g. ``PID_Length``)
     :param str value_type: ``Scalar``, ``Vector`` or ``Tensor``
+    :param str unit: the unit to convert to; ``None`` or ``''``: keep the unit of the schema
     :return: the property (without time); ``None`` for another *value_type*
     :raises ValueError: for array value types (``ScalarArray``, ``VectorArray``, ``TensorArray``),
-        which are not supported
+        which are not supported; if the unit of the schema cannot be converted to *unit* (another
+        dimension)
     """
     obj = None
+    targetUnit = unit
     if value_type in ['Scalar', 'Vector', 'Tensor']:
         value = edm_data.get('value', None)
         unit = edm_data.get('unit', '')
@@ -38,9 +41,24 @@ def getEDMPropertyInstance(edm_data, data_id, value_type) -> mupif.ConstantPrope
             "Unit": unit,
             "Time": None
         })
+        obj = _inUnit(obj, targetUnit)
     elif  value_type in ['ScalarArray', 'VectorArray', 'TensorArray']:
         raise ValueError('Handling of Onto input Property of ValueType %s is not implemented' % value_type)
     return obj
+
+
+def _inUnit(prop, unit):
+    """
+    The property *prop* in the unit *unit* (``None`` or ``''``: *prop* unchanged).
+
+    :raises ValueError: the unit of *prop* cannot be converted to *unit*, naming both
+    """
+    if not unit:
+        return prop
+    try:
+        return prop.inUnitsOf(mupif.U[unit])
+    except Exception as e:
+        raise ValueError(f'The value from the twin, in "{prop.getUnit().to_string()}", cannot be converted to the unit "{unit}" of the input: {e}') from None
 
 
 def getEDMStringInstance(edm_data, data_id, value_type) -> mupif.String:

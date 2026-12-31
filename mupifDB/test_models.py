@@ -21,7 +21,26 @@ sampleId=ObjectId('6709724d88e11a5a42f7caea')
 
 class TestModels:
     def test_01_strictbase(self):
-        with pytest.raises(TypeError): models.StrictBase.model_validate(foo='bar')
+        '''
+        Models derived from StrictBase refuse unknown keys (a second model_config assignment used to drop
+        extra='forbid', so all of them accepted any key) and still accept their fields by name or by alias.
+        '''
+        import pydantic
+        with pytest.raises(pydantic.ValidationError, match='Extra inputs are not permitted'):
+            models.DbRef_Model.model_validate(dict(where='x', id='1', foo='bar'))
+        with pytest.raises(pydantic.ValidationError, match='Extra inputs are not permitted'):
+            models.MongoObj_Model.model_validate(dict(_id=sampleId, typo=1))
+        assert models.MongoObj_Model.model_validate(dict(_id=sampleId)).dbID==str(sampleId)
+        assert models.MongoObj_Model(dbID=str(sampleId)).dbID==str(sampleId)
+        # a misspelt EDMMapping key is refused (it used to turn an output root into an input root)
+        with pytest.raises(pydantic.ValidationError, match='Extra inputs are not permitted'):
+            models.EDMMapping_Model.model_validate(dict(Name='BS_out',EDMEntity='Beam',EDMList=False,createfrom='BS_in'))
+        # mirrors of mupif's metadata keep the keys mupif adds (mupif.meta.BaseMeta allows any), and store them
+        out=models.Workflow_Model.IOCard_Model.Output_Model.model_validate(dict(Name='x',Type='mupif.Property',Type_ID='mupif.DataID.PID_Length',
+            Units='m',Required=False,Origin='',SomethingNew=1))
+        assert out.model_dump()['SomethingNew']==1 and out.model_dump()['Origin']==''
+        m=models.Workflow_Model.Model_Model.model_validate(dict(Name='m',Module='mod',Class='C',SomethingNew=1))
+        assert m.Module=='mod' and m.model_dump()['SomethingNew']==1
     def test_02_mongoobj(self):
         # test DatabasID annotated type (converts bson.objectid.ObjectId to str, when loading from database)
         m=models.MongoObj_Model.model_validate(dict(_id=sampleId))

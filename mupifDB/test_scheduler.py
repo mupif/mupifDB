@@ -71,7 +71,16 @@ def mongodb(xprocess):
         terminate_on_interrupt = True
     xprocess.ensure("mongodb",Starter)
     yield
-    xprocess.getinfo("mongodb").terminate()
+    try:
+        # what the whole stack wrote must validate against the models (see mupifDB.dbcheck)
+        import pymongo
+        from mupifDB import dbcheck
+        client=pymongo.MongoClient('mongodb://localhost:'+PORTS['mongodb'],directConnection=True)
+        problems=dbcheck.checkDatabase(client.MuPIF)
+        client.close()
+        assert not problems, 'Documents do not validate against mupifDB.models:\n'+'\n'.join(map(str,problems))
+    finally:
+        xprocess.getinfo("mongodb").terminate()
 
 @pytest.fixture
 def restApi(xprocess,mongodb,nameserver):

@@ -205,7 +205,8 @@ def mapInput(app, eid, name, obj_id, app_obj_id, object_type, data_id, linked_ou
 
         if object_type == 'mupif.Property':
             edm_data = client.getEDMData(edm_dbname, edm_entity, edm_id, object_path)
-            obj = edm.getEDMPropertyInstance(edm_data=edm_data, data_id=data_id, value_type=value_type)
+            # in the unit the input declares (Units), not that of the schema
+            obj = edm.getEDMPropertyInstance(edm_data=edm_data, data_id=data_id, value_type=value_type, unit=inp_record.Units)
             app.set(obj, app_obj_id)
 
         elif object_type == 'mupif.String':
@@ -252,7 +253,7 @@ def mapInput(app, eid, name, obj_id, app_obj_id, object_type, data_id, linked_ou
                 stage = 0
                 for e_id in edm_ids:
                     edm_data = client.getEDMData(edm_dbname, edm_entity, e_id, object_path)
-                    obj = edm.getEDMPropertyInstance(edm_data=edm_data, data_id=data_id, value_type=value_type)
+                    obj = edm.getEDMPropertyInstance(edm_data=edm_data, data_id=data_id, value_type=value_type, unit=inp_record.Units)
                     obj_list.append(obj)
                     cur += 1
                     if cur / tot * 100 >= stage:
