@@ -2419,36 +2419,42 @@ def get_settings(current_user: User_Model = Depends(get_current_authenticated_us
 
 
 @api_router.get("/database/maybe_init",tags=["Settings"])
-def db_init(current_user: User_Model = Depends(get_current_authenticated_user)):
-    # probably initialized already
-    if 'Settings' in db.list_collection_names(): return False
-    for coll,rec in [
-        ('Settings', {'projectName':'TEST','projectLogoUrl':'https://raw.githubusercontent.com/mupif/mupifDB/bd297a4a719336cd9672cfe73f31f7cbe2b4e029/webapi/static/images/mupif-logo.png'}),
-        ('UseCases', models.UseCase_Model(_id=None, ucid='Demo',Description='Demo usecase').model_dump()),
-        ('Stat', models.MupifDBStatus_Model.Stat_Model(_id=None).model_dump(mode="json")),
-        ('Workflows', None),
-        ('WorkflowsHistory', None),
-        ('WorkflowExecutions', None),
-        ('IOData', None)
-    ]:
-        try:
-            c = db.create_collection(coll)
-            if rec is None:
-                continue
+def db_init(request: Request, current_user: User_Model = Depends(get_current_authenticated_user)):
+    if 'Settings' not in db.list_collection_names():
+        for coll,rec in [
+            ('Settings', {'projectName':'TEST','projectLogoUrl':'https://raw.githubusercontent.com/mupif/mupifDB/bd297a4a719336cd9672cfe73f31f7cbe2b4e029/webapi/static/images/mupif-logo.png'}),
+            ('UseCases', models.UseCase_Model(_id=None, ucid='Demo',Description='Demo usecase').model_dump()),
+            ('Stat', models.MupifDBStatus_Model.Stat_Model(_id=None).model_dump(mode="json")),
+            ('Workflows', None),
+            ('WorkflowsHistory', None),
+            ('WorkflowExecutions', None),
+            ('IOData', None)
+        ]:
             try:
-                c.insert_one(rec)
-            except Exception:
-                log.exception(f'Error populating initial collection {coll} with {rec}.')
-        except Exception as e:
-            log.exception(f'Error creating initial collection {coll}.')
-    try:
-        from mupifDB import restApiControl
-        restApiControl.postWorkflowFiles('Demo', os.path.dirname(os.path.abspath(__file__))+'/demo/workflowdemo01.py', [])
-        restApiControl.postWorkflowFiles('Demo', os.path.dirname(os.path.abspath(__file__))+'/demo/workflowdemo02.py', [])
-        restApiControl.postWorkflowFiles('Demo', os.path.dirname(os.path.abspath(__file__))+'/demo/workflowdemo03.py', [])
+                c = db.create_collection(coll)
+                if rec is None:
+                    continue
+                try:
+                    c.insert_one(rec)
+                except Exception:
+                    log.exception(f'Error populating initial collection {coll} with {rec}.')
+            except Exception as e:
+                log.exception(f'Error creating initial collection {coll}.')
+        try:
+            auth_header = request.headers.get("Authorization")
+            from mupifDB import restApiControl
+            with restApiControl.useAuthToken(auth_header):
+                found = restApiControl.getWorkflowRecordsWithUsecase('Demo')
+                existing = {rec['wid'] for rec in found}
+                if 'Workflow01' not in existing:
+                    restApiControl.postWorkflowFiles('Demo', os.path.dirname(os.path.abspath(__file__))+'/demo/workflowdemo01.py', [])
+                if 'Workflow02' not in existing:
+                    restApiControl.postWorkflowFiles('Demo', os.path.dirname(os.path.abspath(__file__))+'/demo/workflowdemo02.py', [])
+                if 'Workflow03' not in existing:
+                    restApiControl.postWorkflowFiles('Demo', os.path.dirname(os.path.abspath(__file__))+'/demo/workflowdemo03.py', [])
 
-    except Exception as e:
-        log.exception(f'Error: {e}.')
+        except Exception as e:
+            log.exception(f'Error: {e}.')
     return True
 
 

@@ -10,6 +10,10 @@ from rich import print_json
 from rich.pretty import pprint
 from typing import List, Optional, Tuple, Any, Dict
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Iterator
+
 thisDir = os.path.dirname(os.path.abspath(__file__))
 
 API_PREFIX = "api/"
@@ -41,6 +45,32 @@ if API_CREDENTIALS_FILE is not None and os.path.exists(API_CREDENTIALS_FILE):
 
 bearer_token: dict[str, Any] = {}
 bearer_token_expires_at: float = 0
+
+# Holds an explicit Bearer token (raw token string, without "Bearer ") for the current request/thread
+_override_auth_token: ContextVar[str | None] = ContextVar("override_auth_token", default=None)
+
+def setAuthToken(token: str | None) -> None:
+    """
+    Set an explicit Bearer token for the current execution context (passing None clears it).
+    Accepts either a raw JWT string or a full 'Bearer <token>' header value.
+    """
+    if token is not None and token.lower().startswith("bearer "):
+        token = token[7:].strip()
+    _override_auth_token.set(token)
+
+@contextmanager
+def useAuthToken(token: str | None) -> Iterator[None]:
+    """
+    Context manager that temporarily uses the given Bearer token for outgoing requests,
+    then automatically restores the previous context value.
+    """
+    if token is not None and token.lower().startswith("bearer "):
+        token = token[7:].strip()
+    reset_token = _override_auth_token.set(token)
+    try:
+        yield
+    finally:
+        _override_auth_token.reset(reset_token)
 
 def setAPICredentials(username: str, password: str) -> None:
     """
@@ -115,8 +145,10 @@ def _reauthenticate() -> dict[str, str] | None:
     """
     Drop the cached access token and log in again (hook for 401 responses, see ``client_util``).
 
-    :return: the new ``Authorization`` header, or None if no credentials are set or login failed
+    :return: the new ``Authorization`` header, or None if using an override token, no credentials are set, or login failed
     """
+    if _override_auth_token.get() is not None:
+        return None
     global bearer_token, bearer_token_expires_at
     bearer_token = {}
     bearer_token_expires_at = 0
@@ -130,9 +162,13 @@ def getRequestHeaders(content_type: str | None = None) -> dict[str, str]:
     headers = {'Accept-Charset': 'UTF-8'}
     if content_type is not None:
         headers['Content-type'] = content_type
-    token = getAuthToken()
-    if token is not None:
-        headers['Authorization'] = f"Bearer {token['access_token']}"
+    override_token = _override_auth_token.get()
+    if override_token is not None:
+        headers['Authorization'] = f"Bearer {override_token}"
+    else:
+        token = getAuthToken()
+        if token is not None:
+            headers['Authorization'] = f"Bearer {token['access_token']}"
     # the lease the request is made under (scheduler job threads, the workflow execution script):
     # writes to a held execution are checked against it by the API (mupifDB.api.leases)
     lease = currentLease()
