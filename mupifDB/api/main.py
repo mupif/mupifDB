@@ -2418,12 +2418,12 @@ def get_settings(current_user: User_Model = Depends(get_current_authenticated_us
     return {}
 
 
-@api_router.get("/database/maybe_init",tags=["Settings"])
+@api_router.get("/database/maybe_init", tags=["Settings"])
 def db_init(request: Request, current_user: User_Model = Depends(get_current_authenticated_user)):
     if 'Settings' not in db.list_collection_names():
-        for coll,rec in [
-            ('Settings', {'projectName':'TEST','projectLogoUrl':'https://raw.githubusercontent.com/mupif/mupifDB/bd297a4a719336cd9672cfe73f31f7cbe2b4e029/webapi/static/images/mupif-logo.png'}),
-            ('UseCases', models.UseCase_Model(_id=None, ucid='Demo',Description='Demo usecase').model_dump()),
+        for coll, rec in [
+            ('Settings', {'projectName': 'TEST', 'projectLogoUrl': 'https://raw.githubusercontent.com/mupif/mupifDB/bd297a4a719336cd9672cfe73f31f7cbe2b4e029/webapi/static/images/mupif-logo.png'}),
+            ('UseCases', models.UseCase_Model(_id=None, ucid='Demo', Description='Demo usecase').model_dump()),
             ('Stat', models.MupifDBStatus_Model.Stat_Model(_id=None).model_dump(mode="json")),
             ('Workflows', None),
             ('WorkflowsHistory', None),
@@ -2440,21 +2440,30 @@ def db_init(request: Request, current_user: User_Model = Depends(get_current_aut
                     log.exception(f'Error populating initial collection {coll} with {rec}.')
             except Exception as e:
                 log.exception(f'Error creating initial collection {coll}.')
-        try:
-            auth_header = request.headers.get("Authorization")
-            from mupifDB import restApiControl
-            with restApiControl.useAuthToken(auth_header):
-                found = restApiControl.getWorkflowRecordsWithUsecase('Demo')
-                existing = {rec['wid'] for rec in found}
-                if 'Workflow01' not in existing:
-                    restApiControl.postWorkflowFiles('Demo', os.path.dirname(os.path.abspath(__file__))+'/demo/workflowdemo01.py', [])
-                if 'Workflow02' not in existing:
-                    restApiControl.postWorkflowFiles('Demo', os.path.dirname(os.path.abspath(__file__))+'/demo/workflowdemo02.py', [])
-                if 'Workflow03' not in existing:
-                    restApiControl.postWorkflowFiles('Demo', os.path.dirname(os.path.abspath(__file__))+'/demo/workflowdemo03.py', [])
 
-        except Exception as e:
-            log.exception(f'Error: {e}.')
+    try:
+        # Ensure Demo usecase exists before calling postWorkflowFiles
+        if 'UseCases' not in db.list_collection_names():
+            db.create_collection('UseCases')
+        if db['UseCases'].find_one({'ucid': 'Demo'}) is None:
+            demo_usecase = models.UseCase_Model(_id=None, ucid='Demo', Description='Demo usecase').model_dump()
+            db['UseCases'].insert_one(demo_usecase)
+
+        auth_header = request.headers.get("Authorization") or request.cookies.get("access_token")
+        from mupifDB import restApiControl
+
+        with restApiControl.useAuthToken(auth_header):
+            found = restApiControl.getWorkflowRecordsWithUsecase('Demo')
+            existing = {rec.wid for rec in found}
+            if 'Workflow01' not in existing:
+                restApiControl.postWorkflowFiles('Demo', os.path.dirname(os.path.abspath(__file__))+'/demo/workflowdemo01.py', [])
+            if 'Workflow02' not in existing:
+                restApiControl.postWorkflowFiles('Demo', os.path.dirname(os.path.abspath(__file__))+'/demo/workflowdemo02.py', [])
+            if 'Workflow03' not in existing:
+                restApiControl.postWorkflowFiles('Demo', os.path.dirname(os.path.abspath(__file__))+'/demo/workflowdemo03.py', [])
+
+    except Exception as e:
+        log.exception(f'Error: {e}.')
     return True
 
 
